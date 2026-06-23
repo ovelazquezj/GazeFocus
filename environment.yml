@@ -1,0 +1,12 @@
+name: gazefocus
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - numpy
+  - pip
+  - pip:
+      - opencv-python
+      - mediapipe
+      - pywin32
+      - pytest

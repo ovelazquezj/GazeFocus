@@ -1,0 +1,25 @@
+{
+  "status": "PASS",
+  "module": "M0-environment",
+  "evaluated_at": "2026-06-23T17:44:54.7959875-06:00",
+  "checks": [
+    {
+      "id": "M0-AC-001",
+      "result": "PASS",
+      "evidence": "conda env create -f environment.yml",
+      "message": "Entorno 'gazefocus' creado sin error. python=3.11.15, numpy=2.4.6 (conda); pip: opencv-python=4.13.0.92, mediapipe=0.10.35, pywin32=312, pytest=9.1.1. Pip subprocess: 'Successfully installed ... mediapipe-0.10.35 opencv-python-4.13.0.92 pywin32-312 pytest-9.1.1'."
+    },
+    {
+      "id": "M0-AC-002",
+      "result": "PASS",
+      "evidence": "conda run -n gazefocus python -c \"import cv2, mediapipe, numpy, win32api\"",
+      "message": "Exit 0. Importaron las 4 deps clave en Windows 11 (win32api real, sin SKIP). Salida: 'IMPORT_OK 4.13.0 0.10.35 2.4.6' (cv2 4.13.0, mediapipe 0.10.35, numpy 2.4.6)."
+    },
+    {
+      "id": "M0-AC-003",
+      "result": "PASS",
+      "evidence": "conda run -n gazefocus pytest --version",
+      "message": "Exit 0. Salida: 'pytest 9.1.1'."
+    }
+  ]
+}
