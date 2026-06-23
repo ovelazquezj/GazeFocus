@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Conda / virtual envs
+.venv/
+env/
+
+# Runtime-generated calibration (M3 writes this at runtime)
+config/calibration.json
+
+# OS
+.DS_Store
+Thumbs.db
