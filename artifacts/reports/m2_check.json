@@ -1,0 +1,31 @@
+﻿{
+    "status":  "PASS",
+    "module":  "M2-monitors",
+    "evaluated_at":  "2026-06-23T19:20:01.0895815-06:00",
+    "checks":  [
+                   {
+                       "id":  "M2-AC-001",
+                       "result":  "PASS",
+                       "evidence":  "tests/test_monitors_two.py",
+                       "message":  "Mock de 2 monitores horizontales (left 0, 1920): salida ordenada por left, order [0,1], lista[i].order==i; DISPLAY1 is_primary=True, DISPLAY2 False. assert lefts==[0,1920] y order==[0,1] verificados."
+                   },
+                   {
+                       "id":  "M2-AC-002",
+                       "result":  "PASS",
+                       "evidence":  "tests/test_monitors_single.py",
+                       "message":  "Mock de 1 monitor: len(monitors)==1, order==0, is_primary is True (bool nativo). Verificado."
+                   },
+                   {
+                       "id":  "M2-AC-003",
+                       "result":  "PASS",
+                       "evidence":  "tests/test_monitors_unordered.py",
+                       "message":  "Mock de 3 monitores enumerados desordenados (left 1920, -1920, 0): salida ordenada izq-\u003eder a [-1920,0,1920] con order [0,1,2]; monitor con left negativo recibe order 0 y el primario (left=0) queda en medio. assert lefts==[-1920,0,1920] verificado."
+                   },
+                   {
+                       "id":  "M2-AC-004",
+                       "result":  "PASS",
+                       "evidence":  "tests/test_monitors_contract.py",
+                       "message":  "Cada Monitor tiene EXACTAMENTE las claves {id,rect,is_primary,order}: type(id) is int, rect tuple de 4 int, type(is_primary) is bool nativo, type(order) is int. Verificado sobre primario True y False."
+                   }
+               ]
+}

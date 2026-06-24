@@ -1,0 +1,6 @@
+[tool.pytest.ini_options]
+# src/ es la raiz de paquetes de los modulos (vision, monitors, calibration,
+# decision, actuator). pytest la agrega a sys.path para que los tests importen
+# por nombre de paquete sin instalar el proyecto. No agrega dependencias.
+pythonpath = ["src"]
+testpaths = ["tests"]
