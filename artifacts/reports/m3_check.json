@@ -1,0 +1,37 @@
+{
+  "status": "PASS",
+  "module": "M3-calibration",
+  "evaluated_at": "2026-06-23T19:56:50.4097800-06:00",
+  "checks": [
+    {
+      "id": "M3-AC-001",
+      "result": "PASS",
+      "evidence": "tests/test_calib_two.py",
+      "message": "2 monitores (yaw fijo order=0 -> -25.0, order=1 -> +20.0, valid=True): anchors == [{order:0,yaw_mean:-25.0},{order:1,yaw_mean:20.0}] y boundaries == [{between:[0,1], yaw:-2.5, dead_band:4.0}]. Frontera = punto medio (-25.0+20.0)/2 = -2.5 verificada explicitamente."
+    },
+    {
+      "id": "M3-AC-002",
+      "result": "PASS",
+      "evidence": "tests/test_calib_nonmonotonic.py",
+      "message": "No-monotonicidad (order=0 -> +20.0, order=1 -> -25.0, derecho < izquierdo): run_calibration lanza CalibrationError (monotonicidad estricta, G-8) y el archivo en config_path (tmp) NO se creo (politica no-escribir-ante-fallo)."
+    },
+    {
+      "id": "M3-AC-003",
+      "result": "PASS",
+      "evidence": "tests/test_calib_insufficient.py",
+      "message": "Muestras insuficientes (fake siempre valid=False, samples_per_monitor=5, max_reads_per_monitor=10): run_calibration lanza CalibrationError explicito (G-1) tras agotar el tope con 0 validas < K, y el archivo NO existe (no se escribe)."
+    },
+    {
+      "id": "M3-AC-004",
+      "result": "PASS",
+      "evidence": "tests/test_calib_roundtrip.py",
+      "message": "run_calibration(config_path=tmp) escribe el JSON; load_calibration(config_path=tmp) lo recupera con esquema valido. anchors y boundaries iguales por estructura entre escrito y cargado; created_at parseable con datetime.fromisoformat (no se compara su valor exacto, no determinista); between vuelve como list. No se toca el config real."
+    },
+    {
+      "id": "M3-AC-005",
+      "result": "PASS",
+      "evidence": "tests/test_calib_single.py",
+      "message": "N=1 (un monitor): anchors len 1 (order=0, yaw_mean ~ 3.7 via pytest.approx por error de coma flotante IEEE-754 del promedio NumPy; el modulo NO redondea por diseno SDD-M3 §5.7) y boundaries == [] (clave presente, lista vacia). Round-trip confirma el esquema valido."
+    }
+  ]
+}
