@@ -62,6 +62,10 @@ coordenadas** (dependencia de DPI-awareness hacia M6; SDD-M5 §7.4).
 
 ### D2 — Filtros de ventana: base obligatoria + recomendados, conjunto configurable tras la Capa E
 
+> **Ratificado 2026-06-25 (checkpoint del orquestador):** conjunto de exclusión =
+> `WS_EX_TOOLWINDOW` + cloaked (DWM) + owner (`GW_OWNER`) + `WS_EX_NOACTIVATE`. La
+> discusión de alternativas que sigue queda como justificación histórica.
+
 - **Filtros obligatorios** (Capa E, SDD-M5 §2.2), todos vía la frontera:
   1. `is_window_visible(hwnd)` verdadero.
   2. `get_window_placement(hwnd).showCmd != SW_SHOWMINIMIZED` (no minimizada;

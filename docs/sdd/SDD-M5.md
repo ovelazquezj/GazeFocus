@@ -464,6 +464,10 @@ SDD.** Procedimiento que el doc agent debe documentar (insumo de diseño):
 > al ADR-M5-001.
 
 ### 7.1 [LAGUNA del SRS] Qué cuenta como "ventana de sistema/herramienta" a excluir
+> **Ratificado 2026-06-25 (checkpoint del orquestador):** conjunto de exclusión =
+> `WS_EX_TOOLWINDOW` + cloaked (DWM) + owner (`GW_OWNER`) + `WS_EX_NOACTIVATE`.
+> Laguna resuelta; la discusión siguiente se conserva como justificación histórica.
+
 M5-RF-002 exige excluir "ventanas de sistema/herramienta" pero **no define el
 criterio operativo**. Decisiones candidatas (ADR-M5-001 D2):
 - **`WS_EX_TOOLWINDOW`** (extended style): excluye barras de herramientas

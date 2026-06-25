@@ -1,0 +1,68 @@
+{
+  "status": "PASS",
+  "module": "M5-actuator",
+  "evaluated_at": "2026-06-25T13:49:03.209805-06:00",
+  "scope_note": "Este informe cubre UNICAMENTE los criterios mockeados M5-AC-001..005 (mas extras), ejecutados con una Win32Facade falsa en memoria y get_monitors falso; ningun test importa pywin32 ni toca ventanas/monitores reales. El cambio de foco REAL en Windows 11 (que _force_foreground venza el foreground-lock) NO se verifica aqui: es validacion MANUAL del usuario (SDD-M5 §6.2, docs/manual_acceptance.md). El campo status refleja SOLO los criterios automatizados.",
+  "checks": [
+    {
+      "id": "M5-MANUAL-NOTE",
+      "result": "MANUAL",
+      "evidence": "docs/manual_acceptance.md (fuera del alcance de este JSON)",
+      "message": "ALCANCE Y AVISO EXPLICITO: este suite y este JSON NO afirman que el foco cambie realmente en Windows 11. La mitigacion del foreground-lock (_force_foreground: AttachThreadInput + refuerzo de z-order, ADR-M5-001 D3) se sustituye por un stub no-op en CI; su exito real depende de la build de Windows y es NO determinista, por lo que se valida MANUALMENTE por el usuario (SDD-M5 §6.2). Los M5-AC-001..005 prueban la LOGICA (resolucion de monitor, enumeracion+filtros, seleccion por centro/z-order, y la VERIFICACION de foco con GetForegroundWindow mockeado), no la actuacion fisica. Esta nota no es un pass/fail: status='PASS' refleja unicamente los criterios automatizados."
+    },
+    {
+      "id": "M5-AC-001",
+      "result": "PASS",
+      "evidence": "tests/test_actuator_acceptance.py",
+      "message": "Seleccion por centro (pick_window_for_monitor). get_monitors falso = 2 monitores: order 0 rect (0,0,1920,1080), order 1 rect (1920,0,3840,1080). enum_windows entrega A(hwnd=1001, rect (100,100,500,500), centro (300,300) -> mon 0) y B(hwnd=1002, rect (2000,100,2400,500), centro (2200,300) -> mon 1); ambas pasan todos los filtros. Verificado: pick_window_for_monitor(1) devuelve 1002 (la del centro en mon 1) y, simetrico, pick_window_for_monitor(0) devuelve 1001. Sin hardware (seam Win32Facade falso)."
+    },
+    {
+      "id": "M5-AC-002",
+      "result": "PASS",
+      "evidence": "tests/test_actuator_acceptance.py",
+      "message": "Sin candidata -> focus_monitor devuelve False y NO hay efecto secundario. Dos sub-casos: (a) enum_windows vacia -> focus_monitor(1) is False, con win32.set_foreground_calls == [] y force_foreground_calls == []; (b) unica ventana hwnd=2001 centrada en mon 0 (rect (100,100,500,500), centro (300,300)) con objetivo el monitor 1 (vacio) -> focus_monitor(1) is False y set_foreground_calls == []. Confirma que la tuberia corta en 'pick' (hwnd None) y NUNCA invoca SetForegroundWindow (M5-RF-004, §2.5)."
+    },
+    {
+      "id": "M5-AC-003",
+      "result": "PASS",
+      "evidence": "tests/test_actuator_acceptance.py",
+      "message": "Z-order: gana la de MAYOR z-order (mas al frente = primera entregada por enum_windows, z_front=-index, §3.6). Monitor 0 (0,0,1920,1080). 'front'(hwnd=3001, rect (100,100,300,300), centro (200,200), area de interseccion menor) y 'back'(hwnd=3002, rect (400,400,1400,1400), centro (900,900), area MUCHO mayor), ambas con centro en mon 0. Entrega [front, back] -> gana 3001 (z_front=0 > -1) PESE a tener menos area: prueba que z_front es la clave primaria sobre el desempate por area (§3.3). Variante de direccion: entrega invertida [back, front] -> gana 3002."
+    },
+    {
+      "id": "M5-AC-004",
+      "result": "PASS",
+      "evidence": "tests/test_actuator_acceptance.py",
+      "message": "Verificacion de foco con SetForegroundWindow/GetForegroundWindow mockeados y force_foreground = stub NO-OP. Ventana objetivo hwnd=4001 (unica centrada en mon 0). Caso exito: get_foreground_window devuelve 4001 -> focus_monitor(0) is True, con set_foreground_calls == [4001] y force_foreground_calls == [4001] (la Capa A se ejecuto). Caso fallo (Win11): get_foreground_window devuelve OTRA hwnd 9999 -> False (set_foreground si se intento: calls == [4001]). Caso fallo: get_foreground_window None -> False. La Capa V (GetForegroundWindow == hwnd) es el arbitro (M5-RF-005). NOTA: esto NO prueba el cambio de foco REAL (manual, §6.2)."
+    },
+    {
+      "id": "M5-AC-005",
+      "result": "PASS",
+      "evidence": "tests/test_actuator_acceptance.py",
+      "message": "Filtros de candidatura: una ventana excluida por CADA categoria del conjunto ratificado (2026-06-25) + una limpia. 8 ventanas, TODAS con centro (300,300) en mon 0 (rect (100,100,500,500)); la limpia (hwnd=5008) se entrega la ULTIMA en z-order, de modo que si alguna excluida se colara ganaria por z-order. Excluidas: 5001 titulo vacio ('   '.strip()==''), 5002 minimizada (showCmd==SW_SHOWMINIMIZED==2), 5003 no visible (IsWindowVisible False), 5004 WS_EX_TOOLWINDOW (0x80), 5005 WS_EX_NOACTIVATE (0x08000000), 5006 owner==42 (GW_OWNER!=0), 5007 cloaked (DWM True). White-box: _enumerate_candidates(win32) devuelve EXACTAMENTE [5008]; las 7 excluidas nunca son WinCand. En consecuencia pick_window_for_monitor(0) == 5008."
+    },
+    {
+      "id": "M5-EXTRA-001",
+      "result": "PASS",
+      "evidence": "tests/test_actuator_acceptance.py",
+      "message": "Pertenencia half-open en el borde entre monitores adyacentes (SDD-M5 §3.4). Ventana hwnd=6001 rect (1820,100,2020,500) -> center_x=(1820+2020)//2=1920 (justo la frontera R de mon0 / L de mon1), center_y=300. Verificado: pick_window_for_monitor(0) is None (R=1920 EXCLUSIVO: 1920<1920 falso) y pick_window_for_monitor(1) == 6001 (L=1920 INCLUSIVO: 1920<=1920). Evita la doble pertenencia en bordes (consistente con M2 §5.1)."
+    },
+    {
+      "id": "M5-EXTRA-002",
+      "result": "PASS",
+      "evidence": "tests/test_actuator_acceptance.py",
+      "message": "Desempate por area de interseccion con z_front IGUAL (SDD-M5 §3.3). La tuberia normal nunca empata z_front (indices distintos), asi que se prueba la Capa S pura (_select_window) directamente con candidatos sinteticos de mismo z_front=0. Monitor (0,0,1000,1000): 'small'(hwnd=7001, area 100x100=10000) vs 'large'(hwnd=7002, area 500x500=250000) -> _select_window devuelve 7002 (mayor area). Caso invertido (hwnd=7004, area 800x800=640000) -> 7004. Confirma el criterio de desempate documentado."
+    },
+    {
+      "id": "M5-EXTRA-003",
+      "result": "PASS",
+      "evidence": "tests/test_actuator_acceptance.py",
+      "message": "target_order inexistente en get_monitors (SDD-M5 §7.5). get_monitors falso solo expone orders 0 y 1. Verificado: pick_window_for_monitor(5) is None y focus_monitor(5) is False, ambos SIN lanzar excepcion y con set_foreground_calls == [] (la Capa R devuelve None y la tuberia corta en seco; coherente con M5-RF-004)."
+    },
+    {
+      "id": "M5-EXTRA-004",
+      "result": "PASS",
+      "evidence": "tests/test_actuator_acceptance.py",
+      "message": "Manejo de handle muerto / condicion de carrera (SDD-M5 §7.6). Dos ventanas centradas en mon 0: 'dead'(hwnd=9001, mas al frente) y 'alive'(hwnd=9002, al fondo). Control SIN excepcion: pick_window_for_monitor(0) == 9001 (gana la mas al frente). Con get_window_rect lanzando OSError SOLO sobre 9001: pick_window_for_monitor(0) == 9002 -> se descarta UNICAMENTE la ventana muerta y la actuacion continua con el resto; nunca se aborta toda la enumeracion."
+    }
+  ]
+}
