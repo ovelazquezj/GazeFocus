@@ -102,7 +102,7 @@ def _default_prompt(monitor_order: int, monitor: dict) -> None:
     imprime la indicacion y espera ``input()`` (Enter) antes de recolectar. En
     test se inyecta un ``prompt`` headless que no bloquea (ADR-M3-001 D2).
     """
-    input(f"Mire al monitor {monitor_order} y pulse Enter")
+    input(f"Gire la cabeza hacia el monitor {monitor_order} (que la webcam vea su cara) y pulse Enter")
 
 
 # ---------------------------------------------------------------------------
@@ -220,6 +220,10 @@ def run_calibration(
             no-monotonicidad estricta (G-8). En todos los casos NO se escribe el
             archivo.
     """
+    # interactive: True solo en produccion (sin prompt inyectado). Gobierna el
+    # unico stdout ADICIONAL de confirmacion por monitor, garantizando salida
+    # CERO cuando el llamador inyecta un prompt (tests headless de M3).
+    interactive = prompt is None
     if prompt is None:
         prompt = _default_prompt
     if max_reads_per_monitor is None:
@@ -255,6 +259,12 @@ def run_calibration(
                 samples_per_monitor,
                 max_reads_per_monitor,
             )
+            # Confirmacion de captura SOLO en produccion (sin prompt inyectado):
+            # feedback al usuario de que el monitor se registro. No altera el
+            # dict, el archivo ni las excepciones; en tests (prompt inyectado) no
+            # se emite.
+            if interactive:
+                print(f"Monitor {order} capturado.")
             # (b) yaw_mean (±2σ, cast a float nativo).
             yaw_mean = _yaw_mean(valid_yaws)
             anchors.append({"order": order, "yaw_mean": yaw_mean})

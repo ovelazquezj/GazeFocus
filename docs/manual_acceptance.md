@@ -1,196 +1,157 @@
-# Aceptacion MANUAL de M5 (actuator) — cambio de foco real en Windows 11
+# Como probar GazeFocus (aceptacion manual de M5)
 
-| Campo | Valor |
-|---|---|
-| Documento | Aceptacion manual (procedimiento + registro) |
-| Modulo | M5 / actuator |
-| Version | 1.0 |
-| Fuente de verdad | `spec/SRS-05-actuator.md` (v1.0), `docs/sdd/SDD-M5.md` §6.2, `docs/adr/ADR-M5-001-...md` (D3) |
-| API referida | `src/actuator/focus.py` (`focus_monitor`, `pick_window_for_monitor`, `_force_foreground`, flag `_FORCE_FOREGROUND_USE_ALT_KEY`) |
-| Dependencia de arranque | M6 / orquestador (DPI Per-Monitor-V2, ver Prerrequisitos) |
-| Estado | Pendiente de ejecucion en maquina objetivo |
+## En una frase
 
----
+GazeFocus mueve la ventana activa al monitor que estas mirando, **girando la
+cabeza**. Casi todo el sistema funciona y esta probado de forma automatica; la
+UNICA cosa que no se puede comprobar automaticamente es que el foco **salte de
+verdad** en Windows 11 (Windows complica que un programa en segundo plano traiga
+una ventana al frente). Por eso lo compruebas tu, a ojo. Esta prueba es: lo
+ejecutas, giras la cabeza y miras si la ventana correcta pasa al frente.
 
-## 1. Objetivo y proposito
+## Lo mas importante (leelo antes de nada)
 
-Este documento es la **prueba de aceptacion MANUAL** de M5, dedicada exclusivamente
-a verificar que el **cambio de foco real** funciona en una sesion interactiva de
-Windows 11; es decir, que la mitigacion aislada `_force_foreground` (SDD-M5 §5,
-ADR-M5-001 D3) **vence el foreground-lock real** del sistema operativo y trae
-efectivamente la ventana objetivo al primer plano.
+GazeFocus usa la **ORIENTACION DE TU CABEZA**, no tus ojos. Tienes que **GIRAR LA
+CABEZA** hacia cada monitor (como si lo encararas), no solo mover la mirada. Y tu
+cara tiene que estar dentro del campo de la webcam en todo momento. Si solo mueves
+los ojos con la cabeza fija, no funciona.
 
-Esa verificacion **NO esta cubierta por CI** ni por ninguna prueba automatizada:
-requiere ventanas reales, monitores reales y una sesion de escritorio interactiva.
-Windows 11 restringe `SetForegroundWindow` desde procesos en background, y si la
-mitigacion lo vence o no depende de la build de Windows, de las politicas de
-foreground-lock y del estado de la sesion; es **no determinista entre maquinas**
-(SDD-M5 §5.4). Por eso su validacion es necesariamente manual.
+## Antes de empezar
 
-Este documento es a la vez (a) el **PROCEDIMIENTO** que se ejecuta en la maquina
-objetivo y (b) el **REGISTRO** del "PASS manual" que la **Definicion de Hecho del
-SRS-05 §7 (DoD)** exige para dar M5 por terminado. Sin este registro relleno y en
-PASS, M5 no cumple su DoD aunque el report automatico este verde.
+- Windows 11, con una **webcam encendida** y buena luz de frente (la camara tiene
+  que ver bien tu cara).
+- Para la prueba completa, **2 o mas monitores**. Con un solo monitor solo puedes
+  hacer la comprobacion basica.
+- El entorno instalado (Paso 1).
 
 ---
 
-## 2. Prerrequisitos
+## Paso 1 — Instalar y entrar al entorno
 
-Antes de ejecutar cualquier escenario:
+**Objetivo:** dejar todo listo para ejecutar. Se hace una sola vez.
 
-1. **Entorno conda activo.** `conda activate gazefocus` (Python 3.11, pywin32; el
-   entorno definido por M0).
-2. **DPI Per-Monitor-V2 declarado por M6 en el ARRANQUE.** El proceso DEBE
-   ejecutarse **Per-Monitor-V2 DPI aware**. Esta declaracion la realiza **M6 /
-   orquestador al iniciar** mediante `ctypes`
-   (`SetProcessDpiAwarenessContext(-4)`), **NO M5**: declarar el DPI-awareness
-   afecta a todo el proceso y es una decision de nivel de aplicacion, no de modulo
-   (SDD-M5 §1.4, §7.4; ADR-M5-001 §4 "Neutras/seguimiento"; ratificado en el
-   checkpoint del orquestador 2026-06-25). M5 es DPI-free y **asume** el espacio
-   compartido.
-3. **La prueba se ejecuta A TRAVES del entry point de M6.** Como la declaracion
-   PMv2 vive en M6, esta aceptacion manual se lanza **a traves del punto de entrada
-   de M6** (que fija PMv2 al arrancar), no invocando `focus_monitor` en un proceso
-   crudo sin PMv2.
-   - **Nota temporal:** M6 es el ultimo modulo del proyecto y **aun no existe**.
-     Por tanto, esta corrida manual se realiza **una vez M6 exista y se lance por
-     su entry point**. Hasta entonces el procedimiento queda documentado y el
-     registro (seccion 4) permanece vacio.
-4. **Por que importa el DPI.** La consistencia DPI es lo que hace que los `rect`
-   de los monitores de M2 (`get_monitors()`) y los `GetWindowRect` de las ventanas
-   compartan **un mismo espacio fisico de coordenadas**. Si M6 no declara PMv2 al
-   inicio, en maquinas con escalado mixto la seleccion por centro (Capa S) puede
-   elegir la ventana equivocada **silenciosamente** (SDD-M5 §7.4). El espacio
-   compartido es precondicion de correccion de M5.
-5. **Maquina objetivo.** Al menos la laptop Windows 11 objetivo. Para el escenario
-   multi-monitor se necesitan **2 o mas monitores** fisicos.
-6. **Ventanas elegibles (conjunto de exclusion ratificado).** Conviene saber que
-   ventanas pueden recibir foco durante los escenarios. **Ratificado 2026-06-25**
-   (checkpoint del orquestador, resuelve la laguna SRS-05/SDD-M5 §7.1, ADR-M5-001
-   D2): una ventana candidata DEBE ser **visible**, **no minimizada** y tener
-   **titulo no vacio**, y NO debe ser:
-   - `WS_EX_TOOLWINDOW` (ventana de herramienta),
-   - `WS_EX_NOACTIVATE` (no activable por el usuario),
-   - **owned** (`GW_OWNER != 0`: dialogos/popups propiedad de otra ventana),
-   - **cloaked** (ventana UWP fantasma/suspendida, via DWM).
+```bash
+conda env create -f environment.yml
+conda activate gazefocus
+```
 
-   Las ventanas que no cumplan estos criterios **no** aparecen como candidatas y,
-   por tanto, no recibiran el foco. Usar aplicaciones normales (Bloc de notas,
-   navegador, etc.) para los escenarios garantiza que son elegibles.
+A partir de aqui ejecuta TODO con el entorno activado (veras `(gazefocus)` al
+principio de la linea de comandos).
 
 ---
 
-## 3. Procedimiento
+## Paso 2 — Calibrar (ensenarle donde estan tus monitores)
 
-> Adaptado del procedimiento de 6 pasos de SDD-M5 §6.2. La API publica que se
-> dispara es `focus_monitor(target_order)` (devuelve `bool`); para inspeccionar la
-> seleccion sin activar nada se puede usar `pick_window_for_monitor(target_order)`
-> (devuelve `hwnd | None`, sin efecto sobre el foco). Ambas se invocan desde un
-> script/REPL de prueba lanzado **dentro del proceso de M6** (PMv2 ya declarado),
-> con el proceso de M5 actuando en background.
+**Objetivo:** que el programa aprenda **que angulo de cabeza** corresponde a cada
+monitor. Sin esto no sabe hacia donde miras.
 
-### Paso 1 — Preparacion
+```bash
+python src/main.py --calibrate
+```
 
-1. `conda activate gazefocus`.
-2. Lanzar el proceso a traves del **entry point de M6** (que declara PMv2 al
-   arrancar; ver Prerrequisitos 2-3).
-3. Confirmar que se dispone del medio para invocar `focus_monitor(...)` /
-   `pick_window_for_monitor(...)` (script o REPL de prueba) mientras el proceso
-   esta en background.
+**Que vas a ver y que tienes que hacer:**
 
-### Paso 2 — Escenario base (1 monitor)
+1. El programa numera tus monitores de **IZQUIERDA a DERECHA**: `0`, `1`, `2`, ...
+   (el `0` es el de mas a la izquierda).
+2. Te pedira, uno por uno, un mensaje como: `Mire al monitor 0 y pulse Enter`.
+3. Para cada monitor:
+   - **GIRA LA CABEZA** hacia ese monitor (encaralo de verdad).
+   - Asegurate de que la **webcam te ve la cara**.
+   - Pulsa **Enter** y manten la pose un instante, hasta que aparezca el siguiente
+     mensaje.
+4. Repite para cada monitor (mira al 0 y Enter, mira al 1 y Enter, ...).
+5. Al terminar imprime la ruta del archivo creado (`config/calibration.json`).
+   Listo: ya esta calibrado.
 
-1. Abrir **2 ventanas de aplicaciones reales** (p.ej. Bloc de notas y un
-   navegador), con **una de ellas al frente**.
-2. Con el proceso de M5 en **background**, disparar `focus_monitor(0)`.
-3. **Verificar visualmente** que la ventana esperada (la que NO estaba al frente,
-   si su centro cae en el monitor 0) queda **activa en primer plano**, y que la
-   llamada devolvio **`True`**.
-4. Anotar resultado en el registro (seccion 4).
+**Si falla (no pasa nada, no se guarda nada, puedes reintentar):**
 
-### Paso 3 — Escenario multi-monitor
-
-1. Con **2 o mas monitores**, colocar **una ventana distinta (centrada)** en cada
-   monitor.
-2. Disparar `focus_monitor(order)` para cada `order` (0, 1, ...).
-3. Verificar que se activa la ventana del **monitor correcto** en cada caso. Este
-   escenario valida la **coincidencia del espacio de coordenadas M2 <-> M5**: si el
-   DPI compartido (Prerrequisitos) no estuviera bien, aqui se activaria la ventana
-   del monitor equivocado.
-4. Anotar cada `order` por separado en el registro.
-
-### Paso 4 — Escenario de fallo controlado
-
-1. Elegir (o dejar) un monitor **sin ninguna ventana elegible** (segun el conjunto
-   de exclusion de Prerrequisitos 6).
-2. Disparar `focus_monitor(order)` para ese monitor.
-3. Verificar que devuelve **`False`**, **sin lanzar excepcion** y **sin ningun
-   cambio de foco** (M5-RF-004). Tambien es valido disparar un `order` inexistente
-   (monitor desconectado): debe comportarse igual (False limpio, §7.5).
-4. Anotar en el registro.
-
-### Paso 5 — Bucle de iteracion de la mitigacion
-
-Aplica **solo si** en los Pasos 2 o 3 el foco **no pega** (la ventana no queda al
-frente o `focus_monitor` devuelve `False` pese a haber candidata valida). Este es
-el bucle empirico que justifica el aislamiento de la fragilidad (SDD-M5 §5.4):
-
-1. Ajustar **UNICAMENTE** `_force_foreground` en `src/actuator/focus.py` (NUNCA la
-   seleccion R/E/S ni la verificacion V). Estrategia por orden (SDD-M5 §5.3,
-   ADR-M5-001 D3):
-   - **Primero:** confiar en la combinacion por defecto = **(1) `AttachThreadInput`
-     + (2) refuerzo de z-order** (`BringWindowToTop` / `SetWindowPos(HWND_TOP)` con
-     `SWP_NOMOVE | SWP_NOSIZE`). Es la tecnica primaria y respeta "solo activar".
-   - **Solo si lo anterior no basta** en la maquina objetivo: habilitar la variante
-     de **ultimo recurso** poniendo el flag de modulo
-     `_FORCE_FOREGROUND_USE_ALT_KEY = True` (secuencia de tecla de sistema ALT
-     down/up antes de `SetForegroundWindow`). Es la mas intrusiva y fragil; queda
-     **desactivada por defecto**.
-2. Repetir el escenario afectado tras cada ajuste.
-3. **Registrar que variante funciono** finalmente en la maquina objetivo (columna
-   correspondiente del registro).
-
-> Restriccion dura respetada por todas las variantes: ninguna minimiza, mueve,
-> cierra ni redimensiona ventanas (solo activa y reordena z); cumple SRS-05 §5.
-
-### Paso 6 — Registro
-
-Anotar en la tabla de la seccion 4: build de Windows, resultado por escenario,
-valor de retorno de `focus_monitor`, la variante de `_force_foreground` que
-funciono, y el veredicto **PASS/FAIL**. Este registro relleno es el **"PASS
-manual"** que la DoD del SRS-05 §7 exige.
+- `Monotonicidad violada`: tu angulo de cabeza **no aumento claramente** de
+  izquierda a derecha. Lo mas comun: no giraste la cabeza lo suficiente entre
+  monitores, o solo moviste los ojos. **Solucion:** vuelve a ejecutar el comando y
+  **exagera el giro de cabeza** hacia cada monitor.
+- `Muestras insuficientes / revise la camara`: no te detecto la cara. **Solucion:**
+  mejora la luz, centra la cara en la webcam y reintenta.
 
 ---
 
-## 4. REGISTRO DE RESULTADOS (rellenar en la corrida real)
+## Paso 3 — Probarlo de verdad (ver si el foco salta)
 
-> Tabla a completar por quien ejecute la prueba manual en la maquina objetivo.
-> Se deja **vacia** (placeholders `<...>`). Anadir tantas filas como escenarios /
-> `order` se prueben. La variante de mitigacion sugerida: `AttachThreadInput+zorder`
-> (por defecto) o `AttachThreadInput+zorder+ALT` (con `_FORCE_FOREGROUND_USE_ALT_KEY=True`).
+**Objetivo:** comprobar lo unico que falta — que la ventana correcta pase al
+frente cuando miras a un monitor.
 
-| Build de Windows | Escenario | Esperado | Observado | Retorno `focus_monitor` | Variante `_force_foreground` que funciono | PASS/FAIL |
+```bash
+python src/main.py
+```
+
+Haz los escenarios que puedas segun cuantos monitores tengas. **Gira la cabeza**
+(no los ojos) en cada caso.
+
+- **A) Basico (1 monitor).** Abre 2 ventanas (p.ej. Bloc de notas y un navegador),
+  una tapando a la otra. Con GazeFocus corriendo, encara ese monitor.
+  *Esperado:* la ventana de ese monitor pasa al frente.
+
+- **B) Multi-monitor (lo importante).** Pon una ventana distinta y visible en cada
+  monitor. Encara cada monitor, uno por uno.
+  *Esperado:* cada vez, la ventana del monitor que encaras pasa al frente. Dale
+  ~medio segundo: hay un retardo a proposito para no cambiar por miradas fugaces.
+
+- **C) Fallo a proposito.** Encara un monitor que **no** tenga ninguna ventana
+  normal abierta.
+  *Esperado:* no pasa nada (no se cae, no cambia el foco). Eso es correcto.
+
+Mientras corre, en la consola veras una linea por cada decision que termina en
+**True** o **False**:
+
+- **True** = el foco salto bien.
+- **False** = el foco **no** pego (la ventana no llego al frente). Mira la
+  siguiente seccion.
+
+Para salir: **Ctrl+C** (libera la camara limpiamente).
+
+---
+
+## Si el foco no salta (sale False, o no ves el cambio)
+
+Es el unico punto delicado: Windows 11 a veces **bloquea** que un programa en
+segundo plano traiga una ventana al frente. Solo hay **UNA palanca** que tocar, en
+`src/actuator/focus.py`, en la funcion `_force_foreground`:
+
+1. Por defecto ya usa la tecnica estandar (AttachThreadInput + reordenar). Si no
+   basta en tu maquina, abre ese archivo y cambia:
+   ```python
+   _FORCE_FOREGROUND_USE_ALT_KEY = False
+   ```
+   por `True` (activa un truco adicional con la tecla Alt). Guarda y repite el
+   Paso 3.
+2. Apunta en la tabla cual de las dos variantes te funciono.
+
+No toques nada mas: que ventana elegir y como verificar el foco ya estan probados
+automaticamente; lo unico empirico es esta funcion.
+
+---
+
+## Anota tus resultados
+
+Rellena esta tabla durante la prueba (es el registro que cierra M5). Anade tantas
+filas como escenarios pruebes.
+
+| Build de Windows | Escenario | Que esperabas | Que paso | True/False | Variante de `_force_foreground` | PASS/FAIL |
 |---|---|---|---|---|---|---|
-| `<build, p.ej. 11 23H2 22631.xxxx>` | Base (1 monitor) | Ventana esperada al frente, `True` | `<...>` | `<True/False>` | `<por defecto / +ALT>` | `<PASS/FAIL>` |
-| `<build>` | Multi-monitor `order=0` | Ventana del monitor 0 activa | `<...>` | `<True/False>` | `<...>` | `<PASS/FAIL>` |
-| `<build>` | Multi-monitor `order=1` | Ventana del monitor 1 activa | `<...>` | `<True/False>` | `<...>` | `<PASS/FAIL>` |
-| `<build>` | Fallo controlado (monitor sin ventana) | `False`, sin excepcion, sin cambio de foco | `<...>` | `<False>` | `n/a` | `<PASS/FAIL>` |
-| `<build>` | `order` inexistente (monitor desconectado) | `False`, sin excepcion | `<...>` | `<False>` | `n/a` | `<PASS/FAIL>` |
+| `<p.ej. 11 23H2>` | Basico (1 mon.) | Ventana al frente | `<...>` | `<True/False>` | `<por defecto / +Alt>` | `<PASS/FAIL>` |
+| `<...>` | Multi-monitor 0 | Ventana del mon. 0 al frente | `<...>` | `<...>` | `<...>` | `<PASS/FAIL>` |
+| `<...>` | Multi-monitor 1 | Ventana del mon. 1 al frente | `<...>` | `<...>` | `<...>` | `<PASS/FAIL>` |
+| `<...>` | Fallo a proposito | Nada (sin cambio, sin error) | `<...>` | `<False>` | `n/a` | `<PASS/FAIL>` |
 
-**Veredicto global del PASS manual:** `<PASS / FAIL>` — Fecha: `<YYYY-MM-DD>` —
-Responsable: `<nombre>`.
+**Veredicto global:** `<PASS / FAIL>` — Fecha: `<YYYY-MM-DD>` — Quien probo: `<nombre>`.
 
 ---
 
-## 5. Nota: no hay PASS automatico para el foco real
+## Nota tecnica (para el registro del proyecto)
 
-El report automatico `artifacts/reports/m5_check.json` (SRS-05 §7, §8) refleja
-**unicamente** el estado de los criterios **M5-AC-001..005**, que estan
-**mockeados** (toda la frontera Win32 y `get_monitors` sustituidos por datos en
-memoria; `_force_foreground` reemplazado por un stub no-op). Ese JSON **no prueba**
-que el foco cambie de verdad en Windows 11.
-
-El **exito real del cambio de foco** vive **EXCLUSIVAMENTE en el registro manual de
-la seccion 4 de ESTE documento**, no en `m5_check.json`. **No existe ningun
-auto-PASS** para la mitigacion real `_force_foreground`: su unica evidencia valida
-es esta prueba manual, registrada y en PASS, conforme a la DoD del SRS-05 §7.
+El reporte automatico `artifacts/reports/m5_check.json` solo cubre la **logica** de
+M5 con simulaciones (que monitor resolver, que ventana elegir, como verificar el
+foco); **no** prueba el cambio de foco real. La unica evidencia del foco real es
+**esta tabla rellena**. Cuando la tengas en PASS, es el "PASS manual" que exige la
+Definicion de Hecho de SRS-05 §7. El proceso se lanza a traves de `python
+src/main.py` (M6), que declara la conciencia de DPI (Per-Monitor-V2) al arrancar
+para que las coordenadas de monitores y ventanas coincidan.
