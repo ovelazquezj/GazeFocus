@@ -7,6 +7,8 @@ dependencies:
   - pip
   - pip:
       - opencv-python
-      - mediapipe
+      # Pin: la mediapipe mas reciente (0.10.30+) quito la API legacy
+      # "solutions" (mp.solutions.face_mesh) que usa M1; 0.10.14 si la incluye.
+      - mediapipe==0.10.14
       - pywin32
       - pytest
