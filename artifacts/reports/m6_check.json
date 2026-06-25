@@ -1,0 +1,56 @@
+{
+  "status": "PASS",
+  "module": "M6-orchestrator",
+  "evaluated_at": "2026-06-25T14:37:58.407465-06:00",
+  "scope_note": "Los criterios M6-AC-001..003 verifican el WIRING y el CICLO DE VIDA del orquestador (ensamblaje M1->M3->M4->M5 sobre la topologia de M2), ejecutados con dobles de prueba en memoria via los seams inyectables de main() (SDD-M6 §4). Ningun test toca webcam, monitores reales ni Win32; los seams de SO (set_dpi/ensure_path/install_signals) se inyectan como no-ops, por lo que la suite es OS-agnostica. El CAMBIO DE FOCO REAL en Windows 11 (la mitigacion fragil de M5, _force_foreground) NO se afirma aqui: sigue siendo ACEPTACION MANUAL del usuario (SDD-M5 §6.2, docs/manual_acceptance.md), lanzada A TRAVES del entry point de M6 (que declara DPI Per-Monitor-V2 al arrancar, SDD-M6 §5.3). El campo status refleja UNICAMENTE los criterios automatizados. Comandos del SRS-06 §6: pytest tests/test_orchestrator_wiring.py | tests/test_orchestrator_nocalib.py | tests/test_orchestrator_shutdown.py. Suite completa: 44 passed (37 previos + 7 de M6), sin regresiones.",
+  "checks": [
+    {
+      "id": "M6-AC-001",
+      "result": "PASS",
+      "evidence": "tests/test_orchestrator_wiring.py",
+      "message": "Wiring con todos los modulos mockeados -> mapeo 1:1 (SDD-M6 §3.6/§7.4). pose_estimator falso entrega 3 samples con ts DISTINTOS (0.0, 0.25, 0.50); decider falso emite UN solo FocusEvent {target_order:1, ts:0.25} en su 2a llamada y None en el resto; focus_fn es un espia; sleep_fn no-op; max_iterations=3; set_dpi/ensure_path/install_signals no-ops. Verificado: focus.calls == [1] (EXACTAMENTE una actuacion, con el target_order correcto) y main([]) devuelve 0. Ciclo de vida de M1: pose.start() y pose.stop() llamados (arranque + liberacion en finally). decider.update se invoca 3 veces (un ts nuevo por iteracion). Sin hardware (todo via seams)."
+    },
+    {
+      "id": "M6-AC-002",
+      "result": "PASS",
+      "evidence": "tests/test_orchestrator_nocalib.py",
+      "message": "Modo normal SIN calibracion (M6-RF-005, SDD-M6 §2.4/§3.8/§7.5). load_calibration_fn inyectado lanza CalibrationError (importada de calibration.calibrate; modela archivo ausente o esquema invalido). Verificado: main([]) devuelve exit code 2 (!= 0, valor de diseno SDD-M6 §3.8); por stdout (capsys) se emite mensaje claro ('No se encontro una calibracion valida: ...') que contiene 'calibrac' e insta a '--calibrate' ('Ejecute primero la calibracion: python src/main.py --calibrate'). FAIL-FAST confirmado: el pose_estimator falso NUNCA recibe start() (start_called is False) -> la camara no se abre porque la calibracion se carga ANTES de construir/arrancar M1."
+    },
+    {
+      "id": "M6-AC-003",
+      "result": "PASS",
+      "evidence": "tests/test_orchestrator_shutdown.py",
+      "message": "Cierre limpio ante interrupcion (M6-RF-003, SDD-M6 §2.5/§3.4). pose_estimator falso cuyo read() lanza KeyboardInterrupt tras 3 lecturas (ts distinto por lectura para no activar la de-dup); install_signals no-op (no perturba el manejo de senales de pytest); decider que nunca emite; max_iterations=None (solo el KeyboardInterrupt corta el lazo). Verificado: main(...) captura el KeyboardInterrupt, devuelve 0, y pose.stop() FUE llamado (stop_called is True) en el finally -> liberacion de la camara garantizada. pose.start() tambien se llamo (el lazo arranco)."
+    },
+    {
+      "id": "M6-EXTRA-001",
+      "result": "PASS",
+      "evidence": "tests/test_orchestrator_wiring.py",
+      "message": "Wiring hermetico (DELTA in-proc, SDD-M6 §2.1/§4.2): main() totalmente seamed NO agrega ningun modulo de hardware a sys.modules. Se mide como DELTA (modulos NUEVOS entre snapshots antes/despues de main()) porque tests/conftest.py importa vision.pose_estimator -> import cv2 a nivel de SESION, de modo que cv2 ya esta cargado por el fixture, no por el wiring; una asercion absoluta 'cv2 not in sys.modules' in-proc seria imposible y enganosa. Verificado: el conjunto (sys.modules_despues - sys.modules_antes) intersectado con roots de hardware (cv2/mediapipe/win32*/pywintypes/pythoncom) es VACIO, y main() devuelve 0. Demuestra que el wiring no importa ninguna lib de hardware nueva (imports perezosos de M1-M5 nunca se ejecutan al inyectar los seams)."
+    },
+    {
+      "id": "M6-EXTRA-002",
+      "result": "PASS",
+      "evidence": "tests/test_orchestrator_wiring.py",
+      "message": "Wiring hermetico AUTORITATIVO en interprete LIMPIO (subproceso, SDD-M6 §2.1/§4.2). Se lanza sys.executable -c <script> con PYTHONPATH=src/ (sin conftest ni otros tests que contaminen sys.modules): el script importa main, ejecuta una corrida totalmente seamed (pose/decider/focus_fn falsos, set_dpi/ensure_path/install_signals no-ops, max_iterations=3) e inspecciona sys.modules. El subproceso sale 0 e imprime HERMETIC_OK SOLO si rc==0, focus_fn fue llamado EXACTAMENTE una vez con 1, pose.start()/stop() se llamaron, y NINGUN modulo de hardware (cv2/mediapipe/win32*/pywintypes/pythoncom) quedo cargado. Verificado: returncode==0 y 'HERMETIC_OK' en stdout. NOTA: los roots EXCLUYEN 'pywin32_bootstrap'/'pywin32_system32' (stubs de arranque que el entorno conda carga en site, ajenos a main()); el indicador funcional de pywin32 es win32api/win32con/win32gui/win32process/pywintypes/pythoncom."
+    },
+    {
+      "id": "M6-EXTRA-003",
+      "result": "PASS",
+      "evidence": "tests/test_orchestrator_wiring.py",
+      "message": "De-dup por ts (white-box, SDD-M6 §3.6/§7.3, ratificado 2026-06-25). pose_estimator falso devuelve SIEMPRE el mismo sample (ts=1.0); decider contador; max_iterations=5. Verificado: pose.read() se invoca 5 veces (read_count==5) pero decider.update se invoca EXACTAMENTE 1 vez (solo el primer ts, nuevo, llega al Decider; los 4 repetidos se descartan), y focus.calls == [] (sin FocusEvent no hay actuacion). Confirma que el lazo no contamina el buffer de suavizado de M4 con lecturas repetidas."
+    },
+    {
+      "id": "M6-EXTRA-004",
+      "result": "PASS",
+      "evidence": "tests/test_orchestrator_shutdown.py",
+      "message": "Extension ratificada del dueno 2026-06-25 (SIGTERM/SIGBREAK, SDD-M6 §2.5/§7.6): las senales convergen en el MISMO cierre limpio que Ctrl+C. install_signals se inyecta como ESPIA que captura el callback on_shutdown registrado por main(); pose falso lanza KeyboardInterrupt tras 2 lecturas para alcanzar el finally. Verificado: install_signals registro EXACTAMENTE un on_shutdown; invocarlo lanza KeyboardInterrupt (pytest.raises) -> prueba que SIGTERM/SIGBREAK se canalizan a la misma ruta try/except+finally; y en esa corrida pose.stop() se llamo igualmente en finally con main devolviendo 0. Salvedad honesta (SDD-M6 §2.5): la ENTREGA real de SIGTERM en Win11 es best-effort; aqui se prueba el CABLEADO del cierre unificado, no la entrega del SO."
+    },
+    {
+      "id": "M6-MANUAL-NOTE",
+      "result": "MANUAL",
+      "evidence": "docs/manual_acceptance.md (fuera del alcance de este JSON)",
+      "message": "ALCANCE Y AVISO EXPLICITO: este suite y este JSON NO afirman que el foco cambie realmente en Windows 11. M6-AC-001..003 prueban el ENSAMBLAJE y el CICLO DE VIDA (dispatch, lazo read->update->focus con de-dup y mapeo 1:1, fail-fast sin calibracion, cierre limpio que libera la camara), todo con dobles en memoria. El cambio de foco REAL depende de la mitigacion fragil de M5 (_force_foreground), NO automatizable (SDD-M5 §6.2), y se valida MANUALMENTE por el usuario lanzando el proceso A TRAVES del entry point de M6 (que declara PMv2 al arrancar, SDD-M6 §5.3) y siguiendo docs/manual_acceptance.md. Esta nota no es un pass/fail: status='PASS' refleja unicamente los criterios automatizados M6-AC-001..003 (+ extras)."
+    }
+  ]
+}
