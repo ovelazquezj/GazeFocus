@@ -1,0 +1,61 @@
+{
+  "status": "PASS",
+  "module": "M4-decision",
+  "evaluated_at": "2026-06-25T12:41:07.452627-06:00",
+  "checks": [
+    {
+      "id": "M4-AC-001",
+      "result": "PASS",
+      "evidence": "tests/test_decision_cross_sustained.py",
+      "message": "Cruce de frontera sostenido > T. Calib 2 monitores (frontera yaw=-2.5, dead_band=4.0), defaults k=5/debounce_ms=500 (T_s=0.5 s). Secuencia: yaw=-25 en ts=0.0 (banda 0 breve, no confirma orden 0 porque el candidato cambia en s1) y luego yaw=+20 sostenido en ts=0.25,0.5,0.75,1.0,1.25. La ventana de orden 1 arranca en ts=0.25 y se confirma en ts=0.75 (0.75-0.25=0.5 >= 0.5, exacto en IEEE-754). Resultado: EXACTAMENTE 1 FocusEvent = {target_order:1, ts:0.75}, con exactamente dos claves. ts en multiplos de 0.25 para evitar errores de coma flotante en la comparacion del debounce."
+    },
+    {
+      "id": "M4-AC-002",
+      "result": "PASS",
+      "evidence": "tests/test_decision_glance.py",
+      "message": "Cruce breve (< T) y retorno (anti-glance). Tras establecer el hogar en banda 0 (yaw=-25 sostenido -> evento orden 0 en ts=0.5, setup), una mirada a banda 1 (yaw=+20 en ts=1.05/1.10/1.15) hace que el candidato=1 arranque en ts=1.10; el retorno a banda 0 (ts=1.20/1.25/1.30) revierte el candidato antes de acumular T (duracion candidato=1 ~0.10 s << 0.5 s). Resultado: el unico evento es el del hogar (orden 0); la mirada breve NO emite ningun evento (ningun target_order==1). Verifica el debounce/anti-glance (SDD-M4 §5.4)."
+    },
+    {
+      "id": "M4-AC-003",
+      "result": "PASS",
+      "evidence": "tests/test_decision_deadband_oscillation.py",
+      "message": "Oscilacion dentro de la banda muerta. Con dead_band_override=10.0 (RADIO, G-5) la zona muerta de la frontera (-2.5) es [-12.5, 7.5]. Tras el hogar en banda 0 (evento orden 0 en ts=0.5), se oscila yaw entre +3 y -8 durante 24 samples (ts hasta ~7 s, muy por encima de T). El yaw suavizado queda acotado en [-8, +3] (dentro de la zona muerta); aunque order_geom alterna 0/1, la banda muerta (evaluada ANTES del debounce, ADR-M4-001 D-order) retiene el target actual. Resultado: solo el evento de hogar; CERO eventos por la oscilacion, independientemente del temporizado."
+    },
+    {
+      "id": "M4-AC-004",
+      "result": "PASS",
+      "evidence": "tests/test_decision_invalid_burst.py",
+      "message": "Rafaga de valid=False intercalada (yaw_deg=0.0). Tras el hogar en banda 0 (yaw=-25, evento orden 0 en ts=0.5), se inyectan 16 samples valid=False con yaw_deg=0.0 y ts que abarca > T, mas un valido de banda 0 al final. Resultado: CERO eventos espurios (ningun orden 1). White-box: el buffer de suavizado sigue siendo [-25.0]*5 (los ceros de relleno nunca entraron) y _smoothed_yaw()==-25.0; el suavizado NO colapsa a 0 (si lo hiciera, tenderia a banda 1 y emitiria un evento espurio). Verifica el descarte sin tocar suavizado ni reloj (SDD-M4 §5.6, M4-RF-002)."
+    },
+    {
+      "id": "M4-AC-005",
+      "result": "PASS",
+      "evidence": "tests/test_decision_permanence.py",
+      "message": "Permanencia en la misma banda. 20 samples constantes en banda 1 (yaw=+20, ts=0.0..4.75). Resultado: un unico evento de establecimiento inicial (orden 1 en ts=0.5, inevitable por M4-RF-007), localizado en el indice 2; TODOS los update posteriores (indices 3..19) devuelven None. Verifica la idempotencia (SDD-M4 §5.5, M4-RF-006): nunca se re-emite el monitor activo."
+    },
+    {
+      "id": "M4-AC-006",
+      "result": "PASS",
+      "evidence": "tests/test_decision_determinism.py",
+      "message": "Determinismo. La MISMA secuencia de 19 samples (banda 0 -> banda 1 -> banda 0, ts en multiplos de 0.25) se alimenta a DOS Decider recien construidos. Ambas corridas producen listas IDENTICAS (igualdad estricta): [{0,0.5},{1,2.5},{0,4.0}] (recorrido orden 0->1->0, 3 eventos). Reloj logico = sample['ts'] (ADR-M4-001 D-clock), sin estado global ni azar -> determinismo total sin mocks de tiempo. Secuencia no trivial (>=2 eventos) para que la igualdad sea significativa."
+    },
+    {
+      "id": "M4-EXTRA-001",
+      "result": "PASS",
+      "evidence": "tests/test_decision_extra.py",
+      "message": "Tipos nativos del FocusEvent (SDD-M4 §3.3, riesgo T-2). El evento de un cruce confirmado tiene EXACTAMENTE dos claves {target_order, ts}; type(target_order) is int y type(ts) is float (no numpy.intp/float64); no son instancias de numpy.generic. Apoya el veredicto de M4-AC-001."
+    },
+    {
+      "id": "M4-EXTRA-002",
+      "result": "PASS",
+      "evidence": "tests/test_decision_extra.py",
+      "message": "Validacion de weights (SDD-M4 §5.1, G-1, ADR-M4-001 D-weights). Decider(calib, k=5, weights=[1,2,3]) (longitud 3 != k=5) lanza ValueError explicito; un weights de longitud correcta ([1,1,1,1,1]) se acepta sin error."
+    },
+    {
+      "id": "M4-EXTRA-003",
+      "result": "PASS",
+      "evidence": "tests/test_decision_extra.py",
+      "message": "Caso N=1 sin fronteras (SDD-M4 §5.2, G-7). Calib con 1 anchor y boundaries==[]. Con yaws muy dispares (-50/+50 alternados) order_geom es siempre 0; se emite un unico evento de orden 0 tras el debounce y luego idempotencia (None). Cierra el solapamiento G-7 que M3 delegaba a M4."
+    }
+  ]
+}
