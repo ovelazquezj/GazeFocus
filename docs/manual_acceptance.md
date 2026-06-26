@@ -63,12 +63,24 @@ python src/main.py --calibrate
 5. Al terminar imprime la ruta del archivo creado (`config/calibration.json`).
    Listo: ya esta calibrado.
 
+**Puede salir un aviso de "webcam espejada" (es NORMAL, no es un error):**
+
+Algunas webcams entregan la imagen en espejo, lo que invierte los angulos. El
+programa lo **detecta solo** durante la calibracion, lo **corrige automaticamente**
+y te muestra un aviso parecido a: *"AVISO: se detecto una tendencia de yaw
+invertida... se asume webcam espejada y se auto-corrige (mirror=true)"*. No tienes
+que hacer nada: la calibracion se guarda ya corregida y el foco funcionara bien.
+(Solo si SABES que tus monitores no estan colocados de izquierda a derecha como los
+numera el programa, revisa la disposicion de pantallas en Windows y recalibra.)
+
 **Si falla (no pasa nada, no se guarda nada, puedes reintentar):**
 
-- `Monotonicidad violada`: tu angulo de cabeza **no aumento claramente** de
-  izquierda a derecha. Lo mas comun: no giraste la cabeza lo suficiente entre
-  monitores, o solo moviste los ojos. **Solucion:** vuelve a ejecutar el comando y
-  **exagera el giro de cabeza** hacia cada monitor.
+- Si la calibracion **se aborta** diciendo que tus angulos "no suben ni bajan de
+  forma consistente" (o que hay un empate entre dos monitores): tu cabeza **no
+  cambio de forma clara y ordenada** de un monitor al siguiente (fue en zig-zag),
+  casi siempre porque no giraste lo suficiente o miraste el monitor equivocado en
+  algun paso. **Solucion:** reejecuta y **exagera el giro de cabeza**, mirando los
+  monitores EN ORDEN de izquierda a derecha.
 - `Muestras insuficientes / revise la camara`: no te detecto la cara. **Solucion:**
   mejora la luz, centra la cara en la webcam y reintenta.
 

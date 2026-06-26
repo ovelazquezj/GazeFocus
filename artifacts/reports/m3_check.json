@@ -1,19 +1,19 @@
 {
   "status": "PASS",
   "module": "M3-calibration",
-  "evaluated_at": "2026-06-23T19:56:50.4097800-06:00",
+  "evaluated_at": "2026-06-25T00:00:00+00:00",
   "checks": [
     {
       "id": "M3-AC-001",
       "result": "PASS",
       "evidence": "tests/test_calib_two.py",
-      "message": "2 monitores (yaw fijo order=0 -> -25.0, order=1 -> +20.0, valid=True): anchors == [{order:0,yaw_mean:-25.0},{order:1,yaw_mean:20.0}] y boundaries == [{between:[0,1], yaw:-2.5, dead_band:4.0}]. Frontera = punto medio (-25.0+20.0)/2 = -2.5 verificada explicitamente."
+      "message": "2 monitores (yaw fijo order=0 -> -25.0, order=1 -> +20.0, valid=True): anchors == [{order:0,yaw_mean:-25.0},{order:1,yaw_mean:20.0}] y boundaries == [{between:[0,1], yaw:-2.5, dead_band:4.0}]. Frontera = punto medio (-25.0+20.0)/2 = -2.5 verificada explicitamente. Camara normal (creciente): mirror=false."
     },
     {
       "id": "M3-AC-002",
       "result": "PASS",
       "evidence": "tests/test_calib_nonmonotonic.py",
-      "message": "No-monotonicidad (order=0 -> +20.0, order=1 -> -25.0, derecho < izquierdo): run_calibration lanza CalibrationError (monotonicidad estricta, G-8) y el archivo en config_path (tmp) NO se creo (politica no-escribir-ante-fallo)."
+      "message": "REDEFINIDO (SRS-03 v1.1 / SDD-M3-mirror-addendum §5.1). El caso historico decreciente-N=2 ya NO aborta (es espejo, cubierto en M3-AC-006). Aqui se prueba un patron GENUINAMENTE no-monotono N=3 (yaw_mean=[-20,10,0]: sube y luego baja, ni estrictamente creciente ni decreciente) -> CalibrationError, y un EMPATE N=2 (yaw_mean=[5,5]: falla ambas monotonias estrictas, G-8) -> CalibrationError. En ambos casos el archivo en config_path (tmp) NO se creo (politica no-escribir-ante-fallo, SDD-M3 §5.6)."
     },
     {
       "id": "M3-AC-003",
@@ -25,13 +25,31 @@
       "id": "M3-AC-004",
       "result": "PASS",
       "evidence": "tests/test_calib_roundtrip.py",
-      "message": "run_calibration(config_path=tmp) escribe el JSON; load_calibration(config_path=tmp) lo recupera con esquema valido. anchors y boundaries iguales por estructura entre escrito y cargado; created_at parseable con datetime.fromisoformat (no se compara su valor exacto, no determinista); between vuelve como list. No se toca el config real."
+      "message": "run_calibration(config_path=tmp) escribe el JSON; load_calibration(config_path=tmp) lo recupera con esquema valido. El esquema v1.1 (ADR-M3-002) incluye 'mirror': claves top-level == {created_at, mirror, anchors, boundaries}; mirror=false (camara normal, creciente). anchors y boundaries iguales por estructura entre escrito y cargado; created_at parseable con datetime.fromisoformat (no se compara su valor exacto, no determinista); between vuelve como list. No se toca el config real."
     },
     {
       "id": "M3-AC-005",
       "result": "PASS",
       "evidence": "tests/test_calib_single.py",
-      "message": "N=1 (un monitor): anchors len 1 (order=0, yaw_mean ~ 3.7 via pytest.approx por error de coma flotante IEEE-754 del promedio NumPy; el modulo NO redondea por diseno SDD-M3 §5.7) y boundaries == [] (clave presente, lista vacia). Round-trip confirma el esquema valido."
+      "message": "N=1 (un monitor): anchors len 1 (order=0, yaw_mean ~ 3.7 via pytest.approx por error de coma flotante IEEE-754 del promedio NumPy; el modulo NO redondea por diseno SDD-M3 §5.7) y boundaries == [] (clave presente, lista vacia). N=1 fija mirror=false por convencion (M3-RF-006). Round-trip confirma el esquema valido."
+    },
+    {
+      "id": "M3-AC-006",
+      "result": "PASS",
+      "evidence": "tests/test_calib_mirror_detect.py",
+      "message": "Auto-deteccion de webcam espejada (M3-RF-007 / M3-RF-004 rama b). PoseEstimator mock con yaw_mean crudos estrictamente DECRECIENTES: N=3 (order 0,1,2 -> 30.0,0.0,-30.0) y N=2 (25.0,-20.0). run_calibration NO aborta; el dict persistido tiene 'mirror': true y anchors NEGADAS -> estrictamente CRECIENTES conservando el mapeo order<->ancla (N=3: -30,0,30; N=2: -25,20). boundaries = puntos medios de las anclas NORMALIZADAS (N=3: -15.0 y 15.0; N=2: -2.5). Verificado tambien en disco (json.load) y via load_calibration (mirror=true). Headless con seams inyectados + config_path=tmp."
+    },
+    {
+      "id": "M3-AC-007",
+      "result": "PASS",
+      "evidence": "tests/test_calib_mirror_roundtrip.py",
+      "message": "Round-trip con espejo. Tras un run con yaw_mean crudos decrecientes (order 0,1 -> 20.0,-25.0 -> mirror=true, anclas negadas a -20,25), load_calibration(config_path=tmp) recupera 'mirror': true, esquema valido (claves == {created_at, mirror, anchors, boundaries}), anchors estrictamente CRECIENTES (-20,25) y boundaries = punto medio de las anclas normalizadas ((-20+25)/2 = 2.5). El dict cargado == el escrito salvo created_at (no determinista)."
+    },
+    {
+      "id": "M3-AC-008",
+      "result": "PASS",
+      "evidence": "tests/test_calib_mirror_legacy.py",
+      "message": "Retro-compatibilidad (ADR-M3-002 D2 / SDD-M3-mirror-addendum §3.3). load_calibration() sobre un JSON SIN campo 'mirror' (config viejo escrito a mano en tmp) NO lanza y devuelve mirror=false (bool nativo), preservando anchors/boundaries/created_at intactos. Un 'mirror': false explicito tambien se conserva. Robustez: un 'mirror' no-bool (entero 1, truthy) es RECHAZADO con CalibrationError (isinstance(v, bool) estricto)."
     }
   ]
 }

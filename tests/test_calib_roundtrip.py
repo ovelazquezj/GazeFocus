@@ -72,9 +72,12 @@ def test_calib_roundtrip_write_then_load(tmp_path):
 
     loaded = load_calibration(config_path=config_path)
 
-    # Esquema valido: claves presentes con los tipos correctos.
-    assert set(loaded.keys()) == {"created_at", "anchors", "boundaries"}
+    # Esquema valido: claves presentes con los tipos correctos. El esquema v1.1
+    # (ADR-M3-002) incluye 'mirror' (bool nativo, false para camara normal).
+    assert set(loaded.keys()) == {"created_at", "mirror", "anchors", "boundaries"}
     assert isinstance(loaded["created_at"], str)
+    assert isinstance(loaded["mirror"], bool)
+    assert loaded["mirror"] is False, "camara normal (creciente) -> mirror False"
     assert isinstance(loaded["anchors"], list)
     assert isinstance(loaded["boundaries"], list)
 

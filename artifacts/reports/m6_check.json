@@ -1,8 +1,8 @@
 {
   "status": "PASS",
   "module": "M6-orchestrator",
-  "evaluated_at": "2026-06-25T14:37:58.407465-06:00",
-  "scope_note": "Los criterios M6-AC-001..003 verifican el WIRING y el CICLO DE VIDA del orquestador (ensamblaje M1->M3->M4->M5 sobre la topologia de M2), ejecutados con dobles de prueba en memoria via los seams inyectables de main() (SDD-M6 §4). Ningun test toca webcam, monitores reales ni Win32; los seams de SO (set_dpi/ensure_path/install_signals) se inyectan como no-ops, por lo que la suite es OS-agnostica. El CAMBIO DE FOCO REAL en Windows 11 (la mitigacion fragil de M5, _force_foreground) NO se afirma aqui: sigue siendo ACEPTACION MANUAL del usuario (SDD-M5 §6.2, docs/manual_acceptance.md), lanzada A TRAVES del entry point de M6 (que declara DPI Per-Monitor-V2 al arrancar, SDD-M6 §5.3). El campo status refleja UNICAMENTE los criterios automatizados. Comandos del SRS-06 §6: pytest tests/test_orchestrator_wiring.py | tests/test_orchestrator_nocalib.py | tests/test_orchestrator_shutdown.py. Suite completa: 44 passed (37 previos + 7 de M6), sin regresiones.",
+  "evaluated_at": "2026-06-25T00:00:00+00:00",
+  "scope_note": "Los criterios M6-AC-001..004 verifican el WIRING y el CICLO DE VIDA del orquestador (ensamblaje M1->M3->M4->M5 sobre la topologia de M2), ejecutados con dobles de prueba en memoria via los seams inyectables de main() (SDD-M6 §4). M6-AC-004 (M6-RF-006, enmienda v1.1 / ADR-M3-002 D4) verifica la PROPAGACION del flag mirror de la calibracion al PoseEstimator de produccion. Ningun test toca webcam, monitores reales ni Win32; los seams de SO (set_dpi/ensure_path/install_signals) se inyectan como no-ops, por lo que la suite es OS-agnostica. El CAMBIO DE FOCO REAL en Windows 11 (la mitigacion fragil de M5, _force_foreground) NO se afirma aqui: sigue siendo ACEPTACION MANUAL del usuario (SDD-M5 §6.2, docs/manual_acceptance.md), lanzada A TRAVES del entry point de M6 (que declara DPI Per-Monitor-V2 al arrancar, SDD-M6 §5.3). El campo status refleja UNICAMENTE los criterios automatizados. Comandos del SRS-06 §6: pytest tests/test_orchestrator_wiring.py | tests/test_orchestrator_nocalib.py | tests/test_orchestrator_shutdown.py | tests/test_orchestrator_mirror.py. Suite completa: 56 passed, sin regresiones.",
   "checks": [
     {
       "id": "M6-AC-001",
@@ -21,6 +21,12 @@
       "result": "PASS",
       "evidence": "tests/test_orchestrator_shutdown.py",
       "message": "Cierre limpio ante interrupcion (M6-RF-003, SDD-M6 §2.5/§3.4). pose_estimator falso cuyo read() lanza KeyboardInterrupt tras 3 lecturas (ts distinto por lectura para no activar la de-dup); install_signals no-op (no perturba el manejo de senales de pytest); decider que nunca emite; max_iterations=None (solo el KeyboardInterrupt corta el lazo). Verificado: main(...) captura el KeyboardInterrupt, devuelve 0, y pose.stop() FUE llamado (stop_called is True) en el finally -> liberacion de la camara garantizada. pose.start() tambien se llamo (el lazo arranco)."
+    },
+    {
+      "id": "M6-AC-004",
+      "result": "PASS",
+      "evidence": "tests/test_orchestrator_mirror.py",
+      "message": "Wiring de espejo (M6-RF-006, enmienda v1.1 / SDD-M3-mirror-addendum §4.2). En modo normal, M6 lee calibration['mirror'] y lo propaga a PoseEstimator(mirror=...). Mecanismo SIN tocar src/: _run_normal construye el estimador de PRODUCCION via import perezoso 'from vision.pose_estimator import PoseEstimator' (resuelve el atributo del modulo en tiempo de llamada); se monkeypatchea vision.pose_estimator.PoseEstimator por una clase ESPIA que captura el kwarg mirror y expone start()/read()->{valid:False}/stop(), SIN inyectar el seam pose_estimator (para no saltar la construccion de produccion). Demas seams (decider null, focus_fn/sleep/signals/dpi/path) inyectados; max_iterations=1. Verificado: con load_calibration_fn devolviendo mirror=true -> el espia recibe mirror=True; con mirror=false -> mirror=False; y un config legacy SIN campo mirror cargado por el load_calibration REAL (normaliza ausente->False) -> mirror=False. En los 3 casos: rc=0, exactamente 1 estimador construido, start()/stop() llamados. Testabilidad confirmada via el import perezoso parcheable (no se requirio modificar src/)."
     },
     {
       "id": "M6-EXTRA-001",

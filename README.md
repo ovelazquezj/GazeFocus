@@ -51,6 +51,14 @@ Al terminar, el programa imprime la ruta del archivo escrito (`config/calibratio
 y la instruccion para arrancar el modo normal. La calibracion debe completarse antes
 de ejecutar el modo normal.
 
+**Webcams espejadas:** si tu camara entrega la imagen en espejo (lo que invierte el
+signo del yaw), la calibracion lo **detecta y corrige automaticamente** —persiste un
+flag `mirror` en `config/calibration.json` y emite un aviso por log—; no tienes que
+configurar nada. En modo normal, M6 lee ese flag y lo aplica a la estimacion en vivo,
+de modo que el angulo en runtime y las anclas calibradas quedan en el mismo marco. Una
+secuencia de angulos **genuinamente inconsistente** (ni creciente ni decreciente) si
+aborta con un error claro y no escribe el archivo.
+
 ## 5. Ejecucion (modo normal)
 
 ```bash

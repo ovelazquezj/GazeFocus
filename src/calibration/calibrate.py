@@ -42,6 +42,7 @@ Contrato publico (SRS-03 §3, con seams aditivos de ADR-M3-001 D1):
 from __future__ import annotations
 
 import json
+import logging
 import os
 from datetime import datetime, timezone
 from pathlib import Path
@@ -179,7 +180,119 @@ def _collect_valid_yaws(
 
 
 # ---------------------------------------------------------------------------
-# Funcion publica: run_calibration — orquestacion (a)->(b)->(c)->(d)->(e)
+# Capa (d'): clasificacion de tendencia y normalizacion del espejo
+#            (M3-RF-004 mod / M3-RF-007 / ADR-M3-002 D3) — reemplaza la capa (d)
+# ---------------------------------------------------------------------------
+
+# Texto del aviso de auto-correccion de espejo (SDD-M3-mirror-addendum §2.4). Se
+# emite por logging.warning (capturable) y, en modo interactivo, por stdout.
+MIRROR_WARNING_MESSAGE: str = (
+    "AVISO: se detecto una tendencia de yaw invertida al recorrer los monitores "
+    "izq->der. Se asume webcam espejada y se auto-corrige (mirror=true). Si sus "
+    "monitores NO estan dispuestos izq->der como se enumeran, o sospecha un montaje "
+    "invertido, re-ejecute la calibracion y verifique. Con 2 monitores esta "
+    "deteccion es ambigua entre webcam espejada y montaje invertido."
+)
+
+
+def _first_offending_pair(anchors: list[dict]) -> tuple[dict, dict]:
+    """Primer par adyacente que rompe la monotonia estricta (para el mensaje).
+
+    Determinista: la direccion 'objetivo' la fija el primer par.
+      - Si el primer par es un empate, ese mismo par rompe AMBAS monotonias.
+      - Si el primer par sube (baja), se devuelve el primer par posterior que NO
+        sube (NO baja), i.e., el primero que invierte o iguala la tendencia.
+    Solo se invoca en la rama no-monotona, asi que siempre existe tal par.
+    """
+    first_a, first_b = anchors[0], anchors[1]
+    if first_a["yaw_mean"] == first_b["yaw_mean"]:
+        return first_a, first_b
+    ascending = first_a["yaw_mean"] < first_b["yaw_mean"]
+    for i in range(len(anchors) - 1):
+        a, b = anchors[i], anchors[i + 1]
+        if ascending and not (a["yaw_mean"] < b["yaw_mean"]):
+            return a, b
+        if not ascending and not (a["yaw_mean"] > b["yaw_mean"]):
+            return a, b
+    # No alcanzable en la rama no-monotona; fallback defensivo al primer par.
+    return anchors[0], anchors[1]
+
+
+def _classify_and_normalize_trend(anchors: list[dict]) -> bool:
+    """Clasifica la tendencia de los yaw_mean CRUDOS y normaliza (ADR-M3-002 D3).
+
+    Opera sobre ``anchors`` ordenadas por ``order`` ascendente. Reemplaza la
+    antigua validacion de monotonicidad estricta-creciente (capa d).
+
+    Arbol de decision (sea ``y[i] = anchors[i]['yaw_mean']``):
+      - N == 1                         -> mirror=False, anclas sin cambio.
+      - N >= 2 estrictamente CRECIENTE -> mirror=False, anclas sin cambio (rama
+        feliz actual: camara normal).
+      - N >= 2 estrictamente DECRECIENTE -> mirror=True; NEGA cada yaw_mean en
+        sitio (la secuencia negada queda estrictamente creciente, preservando el
+        mapeo order<->ancla); el llamador emite el aviso.
+      - CUALQUIER OTRO patron (ni creciente ni decreciente; INCLUYE empates
+        y[i] == y[i+1]) -> CalibrationError nombrando el primer par que rompe
+        ambas monotonias. NO se escribe archivo.
+
+    Returns:
+        ``True`` si se detecto espejo (anclas ya negadas), ``False`` si no.
+
+    Raises:
+        CalibrationError: patron no-monotono (setup real invalido).
+    """
+    n = len(anchors)
+    if n < 2:
+        # N==1: espejo indetectable e irrelevante (sin fronteras). Default False.
+        return False
+
+    increasing = all(
+        anchors[i]["yaw_mean"] < anchors[i + 1]["yaw_mean"] for i in range(n - 1)
+    )
+    if increasing:
+        return False
+
+    decreasing = all(
+        anchors[i]["yaw_mean"] > anchors[i + 1]["yaw_mean"] for i in range(n - 1)
+    )
+    if decreasing:
+        # Normalizacion por NEGACION: deja la secuencia estrictamente creciente
+        # (invariante que M4 espera) conservando el mapeo order<->ancla.
+        for anchor in anchors:
+            anchor["yaw_mean"] = -anchor["yaw_mean"]
+        # Assert defensivo (SDD §2.2): negar una secuencia estrictamente
+        # decreciente produce una estrictamente creciente.
+        assert all(
+            anchors[i]["yaw_mean"] < anchors[i + 1]["yaw_mean"] for i in range(n - 1)
+        )
+        return True
+
+    # Otro patron (incluye empates): setup real invalido. NO se escribe archivo.
+    a, b = _first_offending_pair(anchors)
+    raise CalibrationError(
+        "Los yaw_mean no son ni estrictamente crecientes ni estrictamente "
+        "decrecientes con el order (izq->der): el primer par que rompe ambas "
+        f"monotonias es order={a['order']} (yaw_mean={a['yaw_mean']}) -> "
+        f"order={b['order']} (yaw_mean={b['yaw_mean']}). Revise la disposicion "
+        "fisica de monitores o la orientacion de la camara. No se ha escrito el "
+        "archivo de calibracion."
+    )
+
+
+def _emit_mirror_warning(interactive: bool) -> None:
+    """Emite el aviso de auto-correccion de espejo (M3-RF-007 / SDD §2.4).
+
+    Siempre por ``logging.warning`` (capturable, no rompe el determinismo de los
+    tests). En modo interactivo (prompt no inyectado) ademas por stdout, coherente
+    con el patron de feedback de produccion. NUNCA usa ``input()``.
+    """
+    logging.warning(MIRROR_WARNING_MESSAGE)
+    if interactive:
+        print(MIRROR_WARNING_MESSAGE)
+
+
+# ---------------------------------------------------------------------------
+# Funcion publica: run_calibration — orquestacion (a)->(b)->(d')->(c)->(e)
 # ---------------------------------------------------------------------------
 
 def run_calibration(
@@ -217,8 +330,11 @@ def run_calibration(
 
     Raises:
         CalibrationError: N=0 (G-6), muestras validas insuficientes (G-1), o
-            no-monotonicidad estricta (G-8). En todos los casos NO se escribe el
-            archivo.
+            tendencia de yaw_mean NI estrictamente creciente NI estrictamente
+            decreciente (incluye empates) en la clasificacion (d') (M3-RF-004 mod
+            / ADR-M3-002 D3). Una tendencia estrictamente decreciente NO aborta:
+            se interpreta como espejo y se auto-corrige. En todos los casos de
+            abort NO se escribe el archivo.
     """
     # interactive: True solo en produccion (sin prompt inyectado). Gobierna el
     # unico stdout ADICIONAL de confirmacion por monitor, garantizando salida
@@ -273,19 +389,14 @@ def run_calibration(
         # etc.). stop() de M1 es idempotente.
         pose_estimator.stop()
 
-    # (d) Validacion de monotonicidad ESTRICTA antes de persistir (G-8). Si
-    # falla -> CalibrationError nombrando los 'order' y sus yaw_mean; NO escribe.
-    for i in range(len(anchors) - 1):
-        a, b = anchors[i], anchors[i + 1]
-        if not (a["yaw_mean"] < b["yaw_mean"]):
-            raise CalibrationError(
-                "Monotonicidad violada: el yaw_mean debe crecer estrictamente con "
-                f"el order (izq->der). order={a['order']} tiene yaw_mean="
-                f"{a['yaw_mean']} y order={b['order']} tiene yaw_mean="
-                f"{b['yaw_mean']} (se esperaba {a['yaw_mean']} < {b['yaw_mean']}). "
-                "Revise la disposicion fisica de los monitores o la orientacion de "
-                "la camara. No se ha escrito el archivo de calibracion."
-            )
+    # (d') Clasificacion de tendencia y normalizacion del espejo (M3-RF-004 mod /
+    # M3-RF-007 / ADR-M3-002 D3). Opera sobre los yaw_mean CRUDOS (estimador en
+    # modo mirror=False). Decide el flag, NIEGA las anclas si hay espejo (quedan
+    # crecientes) y ABORTA sin escribir ante un patron no-monotono. Reemplaza la
+    # antigua validacion de monotonicidad estricta-creciente (capa d).
+    mirror = _classify_and_normalize_trend(anchors)
+    if mirror:
+        _emit_mirror_warning(interactive)
 
     # (c) Fronteras = punto medio entre yaw_mean adyacentes; dead_band tal cual.
     # N-1 fronteras; N=1 -> [] (M3-RF-006).
@@ -301,9 +412,11 @@ def run_calibration(
         )
 
     # Construir el mapa (todos los numeros nativos de Python; created_at UTC
-    # ISO-8601 con offset, G-9).
+    # ISO-8601 con offset, G-9). "mirror" (bool nativo) SIEMPRE presente
+    # (M3-RF-007 / ADR-M3-002 D2): true si se auto-corrigio espejo, false si no.
     calibration = {
         "created_at": datetime.now(timezone.utc).isoformat(),
+        "mirror": bool(mirror),
         "anchors": anchors,
         "boundaries": boundaries,
     }
@@ -342,12 +455,16 @@ def load_calibration(config_path=DEFAULT_CONFIG_PATH) -> dict:
 
     Esquema validado (§3.2/§3.5):
       - ``created_at``: str.
+      - ``mirror`` (opcional): si PRESENTE debe ser ``bool`` nativo; si AUSENTE
+        (config viejo) se normaliza a ``False`` antes de retornar (ADR-M3-002 D2).
       - ``anchors``: list de {``order``: int, ``yaw_mean``: number}.
       - ``boundaries``: list de {``between``: [int, int], ``yaw``: number,
         ``dead_band``: number}.
 
     Tras cargar, ``between`` es ``list`` (no ``tuple``) y los numeros son
     ``int``/``float`` nativos (JSON ya los entrega asi; no hay numpy.* en disco).
+    ``mirror`` siempre esta presente en el dict devuelto (presente en disco o
+    inyectado como ``False`` por retro-compatibilidad).
 
     Args:
         config_path: ruta del JSON (seam §4.4); default ``DEFAULT_CONFIG_PATH``.
@@ -373,6 +490,13 @@ def load_calibration(config_path=DEFAULT_CONFIG_PATH) -> dict:
         ) from exc
 
     _validate_schema(data, path)
+
+    # Default retro-compatible (ADR-M3-002 D2 / SDD §3.3): si "mirror" esta
+    # AUSENTE (config calibrado antes de esta funcionalidad), se normaliza el
+    # dict devuelto a False, de modo que M6 siempre lee calibration["mirror"]
+    # sin .get. Si esta PRESENTE, _validate_schema ya garantizo que es bool.
+    if "mirror" not in data:
+        data["mirror"] = False
     return data
 
 
@@ -396,6 +520,15 @@ def _validate_schema(data, path) -> None:
     if not isinstance(data.get("created_at"), str):
         raise CalibrationError(
             f"Esquema invalido en {path}: 'created_at' debe ser str."
+        )
+
+    # mirror (opcional): si PRESENTE debe ser bool nativo (ADR-M3-002 D2). Se
+    # rechaza int/0/1/truthy: isinstance(v, bool) es False para int (y bool es
+    # subclase de int, no al reves). Si AUSENTE no es error (se normaliza a False
+    # en load_calibration tras esta validacion).
+    if "mirror" in data and not isinstance(data["mirror"], bool):
+        raise CalibrationError(
+            f"Esquema invalido en {path}: 'mirror' debe ser bool."
         )
 
     # anchors: list de {order:int, yaw_mean:number}

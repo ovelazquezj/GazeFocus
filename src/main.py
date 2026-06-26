@@ -219,8 +219,12 @@ def _run_calibrate(
     if pose_estimator is None:
         from vision.pose_estimator import PoseEstimator
 
+        # M6-RF-006 (SDD-M3-mirror-addendum §4.1): la calibracion DEBE recolectar
+        # yaw CRUDO para que M3 (capa d') pueda detectar la tendencia y decidir el
+        # espejo. Por eso el estimador de produccion se construye en modo crudo
+        # (mirror=False). Invariante explicito; no propagar ningun flag aqui.
         pose_estimator = PoseEstimator(
-            camera_index=args.cam_index, target_fps=args.fps
+            camera_index=args.cam_index, target_fps=args.fps, mirror=False
         )
     if get_monitors_fn is None:
         from monitors.topology import get_monitors
@@ -326,8 +330,15 @@ def _run_normal(
     if pose_estimator is None:
         from vision.pose_estimator import PoseEstimator
 
+        # M6-RF-006 (SDD-M3-mirror-addendum §4.2): propagar el flag de espejo
+        # decidido por M3 y persistido en la calibracion. load_calibration_fn() ya
+        # garantizo que calibration["mirror"] esta presente (normalizado a False
+        # para configs viejos). Solo aplica a la construccion de PRODUCCION: si el
+        # seam pose_estimator se inyecta (tests), no se sobre-escribe.
         pose_estimator = PoseEstimator(
-            camera_index=args.cam_index, target_fps=args.fps
+            camera_index=args.cam_index,
+            target_fps=args.fps,
+            mirror=calibration["mirror"],
         )
 
     # (4) Actuador de foco (M5).

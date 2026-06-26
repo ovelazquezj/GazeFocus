@@ -17,10 +17,15 @@ start(); no se usa monkeypatch.
 
 Contrato publico (SRS-01 §3):
     PoseEstimator(camera_index=0, target_fps=15,
-                  frame_source=None, landmark_detector=None)
+                  frame_source=None, landmark_detector=None, mirror=False)
         start() -> None
         read()  -> PoseSample   # dict {"yaw_deg": float, "ts": float, "valid": bool}
         stop()  -> None
+
+Extension aditiva M1-RF-007 (SDD-M1-mirror-addendum / ADR-M3-002 D1): parametro
+`mirror: bool = False` que, cuando es True, NIEGA exactamente el yaw estimado
+antes de publicarlo (correccion de webcam espejada). Default False -> conducta
+identica a la actual (identidad).
 """
 
 from __future__ import annotations
@@ -231,6 +236,11 @@ class PoseEstimator:
     y OPCIONALES del constructor (C-1 / ADR-M1-001 D2): con default None se
     construyen las implementaciones de produccion en start(); inyectables para
     test sin hardware.
+
+    `mirror` (M1-RF-007 / SDD-M1-mirror-addendum) es una extension ADITIVA mas:
+    bool con default False. True -> niega exactamente el yaw estimado antes de
+    publicarlo (correccion de espejo). M1 NO decide el flag (lo recibe de M6, que
+    lo lee de la calibracion); solo aplica la correccion escalar.
     """
 
     def __init__(
@@ -239,8 +249,15 @@ class PoseEstimator:
         target_fps: int = DEFAULT_TARGET_FPS,
         frame_source: Optional[FrameSource] = None,
         landmark_detector: Optional[LandmarkDetector] = None,
+        mirror: bool = False,
     ) -> None:
         self._camera_index = camera_index
+
+        # Correccion de espejo (M1-RF-007 / SDD-M1-mirror-addendum §3.1). Se
+        # guarda como un signo precomputado aplicado al yaw ya estimado. M1 no
+        # acepta None como "auto" (no decide): bool(None) -> False, identidad.
+        self._mirror = bool(mirror)
+        self._mirror_sign = -1.0 if self._mirror else +1.0
 
         # Saneamiento de target_fps (M1-RF-005 / SDD §5.6, R-5). El SRS no
         # define el comportamiento ante valores invalidos; politica documentada:
@@ -492,6 +509,11 @@ class PoseEstimator:
 
         if math.isnan(yaw_deg) or math.isinf(yaw_deg):
             return None
+
+        # Correccion de espejo (M1-RF-007 / SDD-M1-mirror-addendum §3.2): se aplica
+        # SOLO a un yaw valido y finito (despues de las guardas anti-NaN/inf, antes
+        # de devolverlo). mirror=False -> _mirror_sign=+1.0 -> identidad exacta.
+        yaw_deg = yaw_deg * self._mirror_sign
 
         # No se recorta al rango util [-60, +60] (SDD §3.2 / R-3): se devuelve el
         # yaw crudo; el rango util queda documentado para el consumidor M4.

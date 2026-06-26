@@ -1,11 +1,12 @@
 {
   "status": "PASS",
   "module": "M1-vision",
-  "evaluated_at": "2026-06-23T19:22:58.2634132-06:00",
+  "evaluated_at": "2026-06-25T00:00:00+00:00",
   "checks": [
     {"id": "M1-AC-001", "result": "PASS", "evidence": "tests/test_vision_frontal.py", "message": "Cara frontal (landmarks proyectados de FACE_MODEL_3D con rotacion identidad, t=[0,0,1000], misma matriz de camara del modulo) ejercita el pipeline solvePnP->Rodrigues->yaw. yaw_deg obtenido = -0.000000, dentro de [-10, +10]. valid=True."},
     {"id": "M1-AC-002", "result": "PASS", "evidence": "tests/test_vision_noface.py", "message": "StaticFrameSource(frame negro) + StubLandmarkDetector que devuelve None (sin cara). Tras start()+polling, read()['valid'] is False (M1-RF-004 / SDD 5.5)."},
     {"id": "M1-AC-003", "result": "PASS", "evidence": "tests/test_vision_contract.py", "message": "read() devuelve dict con EXACTAMENTE {'yaw_deg','ts','valid'}; tipos nativos type(yaw_deg) is float, type(ts) is float, type(valid) is bool (no numpy.bool_). Verificado en estado invalido y valido."},
-    {"id": "M1-AC-004", "result": "PASS", "evidence": "tests/test_vision_nocam.py", "message": "FrameSource con is_opened()->False (modo degradado). start()/stop() no lanzan y son idempotentes (doble start, doble stop, stop sin start); read() devuelve valid=False."}
+    {"id": "M1-AC-004", "result": "PASS", "evidence": "tests/test_vision_nocam.py", "message": "FrameSource con is_opened()->False (modo degradado). start()/stop() no lanzan y son idempotentes (doble start, doble stop, stop sin start); read() devuelve valid=False."},
+    {"id": "M1-AC-005", "result": "PASS", "evidence": "tests/test_vision_mirror.py", "message": "Negacion de espejo (M1-RF-007 / SDD-M1-mirror-addendum §4). Landmarks GIRADOS proyectando FACE_MODEL_3D con una rotacion de yaw conocida (eje Y, 25deg) + StaticFrameSource/StubLandmarkDetector inyectados (sin webcam): se ejercita el pipeline REAL de la capa (c) (solvePnP->Rodrigues->yaw), NO se asserta sobre el stub. Verificado: |yaw(mirror=False)| > 1.0 (no nulo) y yaw(mirror=True) == -yaw(mirror=False) con igualdad EXACTA de floats (IEEE-754, *-1.0 sobre el MISMO yaw crudo). El default (sin pasar mirror) preserva el valor == mirror=False explicito, y == -mirror=True."}
   ]
 }
