@@ -77,6 +77,14 @@ class FocusSpy:
         return True
 
 
+class NoLock:
+    """FocusLock falso (M7): nunca bloquea. Inyectarlo mantiene el lazo hermetico
+    (sin tocar pywin32 en poll()) sin afectar la verificacion del flag mirror."""
+
+    def poll(self):
+        return False
+
+
 def _noop():
     return None
 
@@ -107,6 +115,7 @@ def _run_normal_with_calibration(monkeypatch, load_calibration_fn):
         load_calibration_fn=load_calibration_fn,
         decider=NullDecider(),
         focus_fn=FocusSpy(),
+        focus_lock=NoLock(),
         sleep_fn=_noop_sleep,
         max_iterations=1,
     )

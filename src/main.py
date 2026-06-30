@@ -1,10 +1,11 @@
 """M6 / orchestrator — Punto de entrada del sistema (entry point ejecutable).
 
 Unico proceso, loop sincrono, que ENSAMBLA M1->M3->M4->M5 sobre la topologia de
-M2. M6 NO reimplementa logica de ningun modulo: solo orquesta por sus contratos
-de E/S. Ademas, M6 es el dueno de los concerns de NIVEL DE PROCESO que ningun
-modulo aislado puede fijar: el DPI-awareness Per-Monitor-V2 (via ctypes) y la
-resolucion de imports (`sys.path`) en runtime.
+M2, con el candado de tecleo de M7 como gate de la decision (M6-RF-007). M6 NO
+reimplementa logica de ningun modulo: solo orquesta por sus contratos de E/S.
+Ademas, M6 es el dueno de los concerns de NIVEL DE PROCESO que ningun modulo
+aislado puede fijar: el DPI-awareness Per-Monitor-V2 (via ctypes) y la resolucion
+de imports (`sys.path`) en runtime.
 
 Fuente de verdad (contrato de diseno):
   - spec/SRS-06-orchestrator.md (v1.0) — M6-RF-001..005, M6-AC-001..003.
@@ -150,6 +151,13 @@ def parse_args(argv=None) -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--inactivity-ms", type=float, default=2000.0,
+        help=(
+            "Ventana de inactividad de tecleo de M7 en ms: mientras se teclee, el "
+            "foco no cambia por la mirada. Default 2000.0. <= 0 desactiva el candado."
+        ),
+    )
+    parser.add_argument(
         "--calibrate", action="store_true",
         help="Ejecuta la calibracion (M3) y termina (no entra al lazo).",
     )
@@ -165,14 +173,23 @@ def parse_args(argv=None) -> argparse.Namespace:
 # ---------------------------------------------------------------------------
 
 
-def _run_loop(pose, decider, focus_fn, sleep_fn, period, max_iterations, log) -> None:
-    """Lazo `read -> update -> focus` con de-dup por ts y mapeo 1:1 (SDD-M6 §3.6).
+def _run_loop(
+    pose, decider, focus_lock, focus_fn, sleep_fn, period, max_iterations, log
+) -> None:
+    """Lazo `read -> [gate] -> update -> focus` con de-dup por ts y mapeo 1:1.
 
-    - De-dup por ts: M1.read() devuelve siempre el ultimo sample; si el lazo
-      sondea mas rapido que M1, solo se pasan al Decider samples con ts NUEVO,
-      para no contaminar el buffer de suavizado con lecturas repetidas. El reloj
-      de M4 es logico (= sample ts), asi que la correccion del debounce es
+    - De-dup por ts (SDD-M6 §3.6): M1.read() devuelve siempre el ultimo sample;
+      si el lazo sondea mas rapido que M1, solo se pasan al Decider samples con ts
+      NUEVO, para no contaminar el buffer de suavizado con lecturas repetidas. El
+      reloj de M4 es logico (= sample ts), asi que la correccion del debounce es
       independiente de la cadencia.
+    - Candado de tecleo (M7, M6-RF-007 / SDD-M6 activity addendum): `focus_lock.poll()`
+      se invoca UNA VEZ POR TICK (fuera de la de-dup, para que el cronometro de
+      inactividad refleje tiempo real). Mientras devuelve True (el usuario teclea
+      sobre la ventana enfocada), se SUPRIME la decision: NO se llama a
+      `decider.update` ni a `focus_fn`; el sample se descarta (no llega a M4, igual
+      que un valid=False), de modo que `target_actual` queda congelado y NO hay
+      salto al liberar. M4 queda intacto.
     - Mapeo 1:1: cada FocusEvent no nulo produce EXACTAMENTE una llamada a
       focus_monitor(target_order). M4 ya evita eventos redundantes (M4-RF-006).
     - `max_iterations` acota el lazo en test (None = infinito hasta Ctrl+C).
@@ -181,16 +198,25 @@ def _run_loop(pose, decider, focus_fn, sleep_fn, period, max_iterations, log) ->
     i = 0
     while max_iterations is None or i < max_iterations:
         sample = pose.read()                       # M1: snapshot no bloqueante.
+        locked = focus_lock.poll()                 # M7: sondeo CADA tick (M6-RF-007).
         if sample["ts"] != last_ts:                # de-dup por ts.
-            last_ts = sample["ts"]
-            event = decider.update(sample)          # M4: FocusEvent | None.
-            if event is not None:
-                ok = focus_fn(event["target_order"])  # M5: bool (1:1).
-                log.info(
-                    "FocusEvent target_order=%s ts=%s",
-                    event["target_order"], event["ts"],
+            last_ts = sample["ts"]                 # se consume el ts aunque este locked.
+            if locked:
+                # Gate (M6-RF-007): tecleo activo sobre la ventana enfocada ->
+                # decision suprimida. El sample se descarta (M4 no avanza).
+                log.debug(
+                    "typing-lock activo; decision de foco suprimida (ts=%s)",
+                    sample["ts"],
                 )
-                (log.info if ok else log.warning)("focus_monitor -> %s", ok)
+            else:
+                event = decider.update(sample)          # M4: FocusEvent | None.
+                if event is not None:
+                    ok = focus_fn(event["target_order"])  # M5: bool (1:1).
+                    log.info(
+                        "FocusEvent target_order=%s ts=%s",
+                        event["target_order"], event["ts"],
+                    )
+                    (log.info if ok else log.warning)("focus_monitor -> %s", ok)
         sleep_fn(period)                           # cadencia (period = 1/fps).
         i += 1
 
@@ -284,11 +310,12 @@ def _run_normal(
     load_calibration_fn=None,
     decider=None,
     focus_fn=None,
+    focus_lock=None,
     install_signals=None,
     sleep_fn=None,
     max_iterations=None,
 ) -> int:
-    """Ensambla M3->M4->M1->M5 y corre el lazo. Orden FAIL-FAST (SDD-M6 §2.4).
+    """Ensambla M3->M4->M1->M5->M7 y corre el lazo. Orden FAIL-FAST (SDD-M6 §2.4).
 
     Carga la calibracion ANTES de tocar la camara: si falta o es invalida, sale
     con exit code != 0 SIN abrir la webcam (M6-RF-005). Ctrl+C, SIGTERM y SIGBREAK
@@ -353,6 +380,15 @@ def _run_normal(
     if install_signals is None:
         install_signals = _install_signal_handlers
 
+    # (6) Candado de foco por tecleo (M7, M6-RF-007). Seam aditivo: None =>
+    #     produccion. Import perezoso (tras DPI + sys.path); construir FocusLock no
+    #     toca pywin32 (imports perezosos en su Win32Facade), solo se toca el SO al
+    #     hacer poll() en el lazo.
+    if focus_lock is None:
+        from activity.focus_lock import FocusLock
+
+        focus_lock = FocusLock(inactivity_ms=args.inactivity_ms)
+
     # Cadencia del lazo: period = 1/fps (guard fps > 0).
     period = 1.0 / args.fps if args.fps > 0 else 1.0 / 15.0
 
@@ -364,7 +400,8 @@ def _run_normal(
     pose_estimator.start()
     try:
         _run_loop(
-            pose_estimator, decider, focus_fn, sleep_fn, period, max_iterations, log
+            pose_estimator, decider, focus_lock, focus_fn, sleep_fn, period,
+            max_iterations, log,
         )
     except KeyboardInterrupt:
         log.info("Cierre solicitado (Ctrl+C/SIGTERM/SIGBREAK); cerrando...")
@@ -390,6 +427,7 @@ def main(
     run_calibration_fn=None,
     decider=None,
     focus_fn=None,
+    focus_lock=None,
     sleep_fn=None,
     max_iterations=None,
 ) -> int:
@@ -432,9 +470,10 @@ def main(
     log = logging.getLogger("gazefocus")
     log.info(
         "GazeFocus arrancando: modo=%s cam_index=%s fps=%s debounce_ms=%s "
-        "dead_band=%s log_level=%s",
+        "dead_band=%s inactivity_ms=%s log_level=%s",
         "calibrate" if args.calibrate else "normal",
-        args.cam_index, args.fps, args.debounce_ms, args.dead_band, args.log_level,
+        args.cam_index, args.fps, args.debounce_ms, args.dead_band,
+        args.inactivity_ms, args.log_level,
     )
 
     # (5) Dispatch.
@@ -453,6 +492,7 @@ def main(
         load_calibration_fn=load_calibration_fn,
         decider=decider,
         focus_fn=focus_fn,
+        focus_lock=focus_lock,
         install_signals=install_signals,
         sleep_fn=sleep_fn,
         max_iterations=max_iterations,

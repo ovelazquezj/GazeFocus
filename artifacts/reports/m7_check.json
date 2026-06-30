@@ -1,0 +1,56 @@
+{
+  "status": "PASS",
+  "module": "M7-activity",
+  "evaluated_at": "2026-06-30T11:45:03.448609-06:00",
+  "scope_note": "Este informe cubre la LOGICA de M7 (candado de foco por tecleo) con un Win32Facade falso en memoria y un reloj inyectado (M7-AC-001..005), mas la integracion del gate en el lazo de M6 (M6-AC-005 / M6-RF-007). Ningun test importa pywin32 ni toca teclado, raton o ventanas reales. Que el candado EVITE realmente el cambio de foco mientras el usuario teclea en Windows 11 NO se verifica aqui: es validacion MANUAL del usuario (SDD-M7 §6, escenario 'Paso 4' en docs/manual_acceptance.md). El campo status refleja SOLO los criterios automatizados.",
+  "checks": [
+    {
+      "id": "M7-MANUAL-NOTE",
+      "result": "MANUAL",
+      "evidence": "docs/manual_acceptance.md (Paso 4, fuera del alcance de este JSON)",
+      "message": "ALCANCE Y AVISO EXPLICITO: este suite y este JSON NO afirman que el foco quede realmente anclado mientras se teclea en Windows 11. La deteccion de teclado de produccion (GetAsyncKeyState) y la lectura de foreground (GetForegroundWindow) se sustituyen por un Win32Facade falso en CI, y el reloj se inyecta; su comportamiento real depende del SO y del usuario tecleando, por lo que se valida MANUALMENTE (SDD-M7 §6). Los M7-AC-001..005 prueban la LOGICA (ventana de inactividad, ancla por hwnd, liberar/re-anclar al clic, solo-teclado, determinismo) y M6-AC-005 prueba el GATE (mientras locked, M6 no llama a decider.update ni a focus_fn). Esta nota no es un pass/fail: status='PASS' refleja unicamente los criterios automatizados."
+    },
+    {
+      "id": "M7-AC-001",
+      "result": "PASS",
+      "evidence": "tests/test_activity_inactivity_window.py",
+      "message": "Ventana de inactividad. Reloj inyectado [0.0, 1.0, 1.9, 2.0, 2.1] s y una pulsacion ('A'=0x41) solo en t=0; inactivity_ms=2000. Verificado: poll() = True, True, True, True (en t=2.0 AUN bloquea, borde <= no estricto) y False en t=2.1 (> 2.0 -> libera). Sub-caso: inactivity_ms<=0 desactiva el candado (poll() siempre False aunque se teclee), y nunca se consulta el foreground (get_fg_calls==0). Sin hardware (Win32Facade falso + ListClock)."
+    },
+    {
+      "id": "M7-AC-002",
+      "result": "PASS",
+      "evidence": "tests/test_activity_anchor_hold.py",
+      "message": "Ancla sostenida. Tecleo en TODOS los ticks ('X'=0x58 abajo) y foreground constante (hwnd 100) a lo largo de 5 ticks -> poll() == True en los 5. El ancla se fija en el primer tick (idle->typing) y se mantiene mientras la ventana en primer plano no cambie. White-box: get_fg_calls==5 y any_key_down_calls==5."
+    },
+    {
+      "id": "M7-AC-003",
+      "result": "PASS",
+      "evidence": "tests/test_activity_release_on_click.py",
+      "message": "Liberar por clic y re-anclar. Tecleo continuo ('K'=0x4B); foreground = [100, 100, 200, 200]. Verificado: poll() = True (t0: ancla=100), True (t1: fg==ancla), False (t2: fg=200 != ancla=100 -> LIBERA y limpia ancla, M7-RF-004b), True (t3: ancla None -> re-ancla a 200). Honra 'liberar al clic' y re-protege la nueva ventana de trabajo."
+    },
+    {
+      "id": "M7-AC-004",
+      "result": "PASS",
+      "evidence": "tests/test_activity_keyboard_only.py",
+      "message": "Solo teclado (la actividad de raton nunca activa el candado). (1) Invariante estatico: ningun codigo de boton de raton (0x01..0x06) esta en DEFAULT_TYPING_KEYS. (2) Con los botones izquierdo y derecho del raton 'abajo' (0x01,0x02) y SIN teclas, a lo largo de 6 ticks poll() == False en los 6, y el candado nunca llega a consultar el foreground (get_fg_calls==0): la tuberia corta en 'no hay tecleo'."
+    },
+    {
+      "id": "M7-AC-005",
+      "result": "PASS",
+      "evidence": "tests/test_activity_determinism.py",
+      "message": "Determinismo y hermeticidad. (1) Misma secuencia inyectada de (reloj, teclas, foreground) -> misma secuencia de locked en dos corridas: [True, True, True, False, True, True] (tecla 'A' en t=0; libera en t=2.5 por la ventana de 2 s; re-ancla con 'B' en t=2.6). (2) Delta de sys.modules: construir y usar FocusLock con el seam falso NO importa win32*/pywintypes/pythoncom (la fachada de produccion solo toca pywin32 al invocarse)."
+    },
+    {
+      "id": "M6-AC-005",
+      "result": "PASS",
+      "evidence": "tests/test_orchestrator_typing_lock.py",
+      "message": "Gate del candado en el lazo de M6 (M6-RF-007 / SDD-M6 activity addendum). Con modulos seamed en memoria: (a) locked -> un sample que EMITIRIA evento no llama a decider.update (update_calls==0) ni a focus_fn (calls==[]); (b) unlocked -> mapeo 1:1 restaurado (3 ts distintos -> 3 update, focus.calls==[1]); (c) poll() se invoca una vez por tick aunque el ts se repita (poll_calls==5, update_calls==1 por de-dup); (d) transicion locked->unlocked: M4 solo avanza al liberar (update_calls==2 en 2 ticks liberados) y el evento se emite tras liberar (focus.calls==[1]) -> el candado CONGELA M4 sin perder la decision. M4 (modulo critico) queda intacto."
+    },
+    {
+      "id": "M7-REGRESSION-WIRING",
+      "result": "PASS",
+      "evidence": "tests/test_orchestrator_wiring.py, tests/test_orchestrator_shutdown.py, tests/test_orchestrator_mirror.py",
+      "message": "Regresion de la integracion: los tests de orquestador existentes que corren el lazo inyectan un FocusLock falso (NoLock, poll()->False) para mantener la hermeticidad (el FocusLock de produccion tocaria pywin32 en poll()). Verificado: M6-AC-001 (wiring 1:1), M6-AC-003 (cierre limpio) y M6-AC-004 (propagacion de mirror) siguen verdes; el subproceso hermetico no carga win32*/cv2/mediapipe. La suite completa (68 tests) pasa."
+    }
+  ]
+}

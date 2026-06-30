@@ -1,4 +1,4 @@
-# Como probar GazeFocus (aceptacion manual de M5)
+# Como probar GazeFocus (aceptacion manual de M5 y del candado de tecleo M7)
 
 ## En una frase
 
@@ -122,6 +122,54 @@ Para salir: **Ctrl+C** (libera la camara limpiamente).
 
 ---
 
+## Paso 4 — Probar el candado de tecleo (escribir en una pantalla, leer en otra)
+
+**Objetivo:** comprobar que **mientras escribes**, el foco **no se va** a otra
+pantalla aunque gires la cara para leer; y que cuando **dejas de escribir**, el foco
+vuelve a seguir tu mirada. Necesitas **2 monitores**.
+
+La situacion real: estas escribiendo en la pantalla A y, sin dejar de teclear, giras
+la cara hacia la pantalla B para leer algo. El foco debe **quedarse en A**.
+
+**Que hacer (con `python src/main.py` corriendo):**
+
+1. Encara la pantalla A para que el foco salte a una ventana donde puedas escribir
+   (un editor, el Bloc de notas...).
+2. **Empieza a teclear** ahi (texto cualquiera, sin parar).
+3. **Sin dejar de teclear**, gira la cara hacia la pantalla B (como si leyeras algo).
+   *Esperado:* el foco **NO cambia**, sigues escribiendo en A. (Esto es lo nuevo:
+   teclear "ancla" el foco a la ventana en la que escribes.)
+4. **Deja de teclear** y espera ~2 segundos mirando la pantalla B.
+   *Esperado:* ahora si, el foco salta a la ventana de B (al soltar el teclado, la
+   mirada vuelve a mandar).
+5. (Opcional) Mientras escribias en A, haz **clic** en una ventana de B.
+   *Esperado:* el foco va a B (un clic tuyo manda siempre); si sigues tecleando,
+   quedas anclado a B.
+
+**Cosas utiles:**
+
+- El tiempo que espera para dar por hecho que dejaste de escribir es **~2 segundos**.
+  Se ajusta con `--inactivity-ms` (p.ej. `python src/main.py --inactivity-ms 3000`
+  para 3 s; sube el numero si te corta a media escritura, bajalo si quieres que
+  reaccione antes).
+- Para **apagar** el candado y volver al comportamiento de solo-mirada:
+  `python src/main.py --inactivity-ms 0`.
+- El candado es **solo de teclado**: mover el raton o dejar el cursor sobre la otra
+  pantalla **no** cuenta como "escribir" (a proposito: el cursor suele quedarse donde
+  miras).
+- En la consola, con `--log-level DEBUG`, veras lineas `typing-lock activo; decision
+  de foco suprimida` cada vez que el candado evita un cambio.
+
+**Anota tus resultados de este paso:**
+
+| Build de Windows | Caso | Que esperabas | Que paso | PASS/FAIL |
+|---|---|---|---|---|
+| `<p.ej. 11 23H2>` | Tecleo + giro de cara | El foco se queda en A | `<...>` | `<PASS/FAIL>` |
+| `<...>` | Parar de teclear ~2 s | El foco salta a B | `<...>` | `<PASS/FAIL>` |
+| `<...>` | Clic a B mientras tecleo | El foco va a B | `<...>` | `<PASS/FAIL>` |
+
+---
+
 ## Si el foco no salta (sale False, o no ves el cambio)
 
 Es el unico punto delicado: Windows 11 a veces **bloquea** que un programa en
@@ -167,3 +215,10 @@ foco); **no** prueba el cambio de foco real. La unica evidencia del foco real es
 Definicion de Hecho de SRS-05 §7. El proceso se lanza a traves de `python
 src/main.py` (M6), que declara la conciencia de DPI (Per-Monitor-V2) al arrancar
 para que las coordenadas de monitores y ventanas coincidan.
+
+Igual para el candado de tecleo: `artifacts/reports/m7_check.json` cubre la
+**logica** de M7 con simulaciones (ventana de inactividad, ancla, liberar al clic,
+solo-teclado) y el gate en M6; **no** prueba que el candado realmente evite el
+cambio de foco mientras tecleas en Windows 11 (eso depende del SO y de ti
+escribiendo). Esa evidencia es la **tabla del Paso 4** rellena: es el "PASS manual"
+que exige la Definicion de Hecho de SRS-07 §7.

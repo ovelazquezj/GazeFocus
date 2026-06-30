@@ -118,6 +118,18 @@ class FocusSpy:
         return self._result
 
 
+class NoLock:
+    """FocusLock falso (M7): nunca bloquea (poll()->False). Inyectarlo mantiene la
+    hermeticidad del wiring (el FocusLock de produccion tocaria pywin32 en poll())."""
+
+    def __init__(self):
+        self.poll_calls = 0
+
+    def poll(self):
+        self.poll_calls += 1
+        return False
+
+
 def _noop():
     return None
 
@@ -156,6 +168,7 @@ def test_ac001_wiring_single_focusevent_maps_1to1():
         load_calibration_fn=lambda: _TRIVIAL_CALIB,
         decider=decider,
         focus_fn=focus,
+        focus_lock=NoLock(),
         sleep_fn=_noop_sleep,
         max_iterations=3,
     )
@@ -199,6 +212,7 @@ def test_wiring_main_imports_no_hardware_inproc():
         load_calibration_fn=lambda: _TRIVIAL_CALIB,
         decider=decider,
         focus_fn=focus,
+        focus_lock=NoLock(),
         sleep_fn=_noop_sleep,
         max_iterations=2,
     )
@@ -253,6 +267,10 @@ class Decider:
             return {"target_order": 1, "ts": sample["ts"]}
         return None
 
+class NoLock:
+    def poll(self):
+        return False
+
 calls = []
 def focus_fn(order):
     calls.append(order)
@@ -268,6 +286,7 @@ rc = m.main(
     load_calibration_fn=lambda: {"anchors": [], "boundaries": []},
     decider=Decider(),
     focus_fn=focus_fn,
+    focus_lock=NoLock(),
     sleep_fn=lambda s: None,
     max_iterations=3,
 )
@@ -329,6 +348,7 @@ def test_wiring_dedup_by_ts_only_new_samples_reach_decider():
         load_calibration_fn=lambda: _TRIVIAL_CALIB,
         decider=decider,
         focus_fn=focus,
+        focus_lock=NoLock(),
         sleep_fn=_noop_sleep,
         max_iterations=5,
     )

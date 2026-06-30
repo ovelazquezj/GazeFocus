@@ -59,6 +59,14 @@ class NullDecider:
         return None
 
 
+class NoLock:
+    """FocusLock falso (M7): nunca bloquea. Inyectarlo evita que el lazo construya
+    el FocusLock de produccion (que tocaria pywin32 en poll())."""
+
+    def poll(self):
+        return False
+
+
 def _focus_fn(_target_order):
     return True
 
@@ -89,6 +97,7 @@ def test_ac003_keyboardinterrupt_triggers_clean_stop():
         load_calibration_fn=lambda: {"anchors": [], "boundaries": []},
         decider=NullDecider(),
         focus_fn=_focus_fn,
+        focus_lock=NoLock(),
         sleep_fn=lambda _s: None,
         max_iterations=None,  # infinito: solo el KeyboardInterrupt corta el lazo
     )
@@ -129,6 +138,7 @@ def test_ac003_sigterm_sigbreak_share_clean_shutdown_path():
         load_calibration_fn=lambda: {"anchors": [], "boundaries": []},
         decider=NullDecider(),
         focus_fn=_focus_fn,
+        focus_lock=NoLock(),
         sleep_fn=lambda _s: None,
         max_iterations=None,
     )
