@@ -1,5 +1,7 @@
 # GazeFocus
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25427639.svg)](https://doi.org/10.5281/zenodo.25427639)
+
 GazeFocus cambia automaticamente el foco de ventana entre monitores segun la
 orientacion de la cabeza (head pose, yaw): un unico proceso sincrono en Windows 11.
 
