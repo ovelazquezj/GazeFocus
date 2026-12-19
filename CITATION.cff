@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite it as below."
+type: software
+title: "GazeFocus: hands-free multi-monitor window focus switcher driven by head pose"
+abstract: >-
+  Hands-free multi-monitor window focus switcher for Windows 11 driven by head pose. Estimates head yaw from the webcam (MediaPipe Face Mesh + OpenCV solvePnP) to bring the window on the monitor you are facing to the foreground. CPU-only, single-process Python 3.11.
+authors:
+  - family-names: "Velazquez Juarez"
+    given-names: "Omar Francisco"
+    orcid: "https://orcid.org/0009-0000-0741-7237"
+repository-code: "https://github.com/ovelazquezj/GazeFocus"
+version: "1.0.0"
+license: MIT
+keywords:
+  - "head pose"
+  - "accessibility"
+  - "MediaPipe"
+  - "OpenCV"
+  - "Windows"
+  - "multi-monitor"
